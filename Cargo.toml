@@ -1,0 +1,32 @@
+[package]
+name = "ltr8-iregex"
+# No version is agreed, and nothing is published. The owner sets both.
+version = "0.0.0"
+publish = false
+edition = "2024"
+rust-version = "1.85"
+description = "I-Regexp (RFC 9485) for Rust: parse a pattern and match whole strings in linear time"
+license = "Apache-2.0"
+repository = "https://github.com/ltr8-io/ltr8-iregex-rust"
+readme = "README.md"
+keywords = ["regex", "i-regexp", "rfc9485", "parser"]
+categories = ["parser-implementations", "no-std"]
+include = [
+    "/src/",
+    "/CHANGELOG.md",
+    "/LICENSE",
+    "/LICENSE-unicode.txt",
+    "/NOTICE",
+    "/README.md",
+]
+
+[dependencies]
+
+[dev-dependencies]
+# Reads the hub's conformance suite.
+serde_json = "1"
+
+[lints.rust]
+missing_debug_implementations = "deny"
+missing_docs = "deny"
+unsafe_code = "forbid"
