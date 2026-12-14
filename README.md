@@ -155,7 +155,7 @@ assert_eq!(too_long.unwrap_err(), BuildError::MaxLengthAboveUpperBound);
 - **The grammar's limits are the project's**: groups nest at most 1,000 deep, a quantity is at most
   2,147,483,647, and a pattern expands to at most 200,000 instructions (below).
 
-The project's conformance suite, kept at the hub, holds 16,134 cases. This library runs 12,817 and
+The project's conformance suite, kept at the hub, holds 16,515 cases. This library runs 13,198 and
 passes them all. It skips the 3,317 whose pattern or input is an array of code points, which holds a
 lone surrogate: the suite lets a port whose strings cannot hold one skip those, and no other. The
 tests assert both counts.
@@ -280,8 +280,10 @@ assert!(b.parse(r"\p{Lu}+").unwrap().matches("ABC"));
   class or a category escape is one instruction, so `a{199999}` is the longest run of one
   character, and `a{200000}`, `a{0,1000000}` and `(a{1000}){1000}` are refused ("pattern expands to
   too many states to compile") at the quantifier whose repetition crosses the limit. An `x+` is an
-  `x` and an `x*`, so it copies its atom. The limit is fixed, and a quantity above 2,147,483,647 is
-  refused too.
+  `x` and an `x*`, so it copies its atom. What each construct costs, in what order, and where a
+  refusal is placed are the suite's README's, in
+  [The size of a pattern](https://github.com/ltr8-io/ltr8-iregex/blob/main/conformance/cases/README.md#the-size-of-a-pattern).
+  The limit is fixed, and a quantity above 2,147,483,647 is refused too.
 - **A pattern that nests too deeply is refused at parse.** Groups nest at most 1,000 deep; a deeper
   pattern is refused ("groups are nested too deeply") at the `(` that passes the limit. Nothing the
   library does recurses over a pattern, so a short stack is enough for any: the tests run it on
