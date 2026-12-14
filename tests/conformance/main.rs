@@ -316,6 +316,17 @@ fn first(suite: &Suite, pick: impl Fn(&Case) -> bool) -> Case {
         .expect("the suite has a case of every kind")
 }
 
+/// The failures of a run of this one case.
+fn failures(case: Case) -> Vec<String> {
+    let done = run(&Suite {
+        files: 1,
+        cases: vec![case],
+        faults: Vec::new(),
+    });
+    assert_eq!(done.run.values().map(|(ran, _)| ran).sum::<usize>(), 1);
+    done.failures
+}
+
 /// A reader that passes whatever a case says is no reader: each kind of verdict, stated wrongly,
 /// fails.
 #[test]
@@ -339,8 +350,8 @@ fn a_planted_wrong_answer_fails() {
     });
     for case in [&accepted, &syntax, &length, &options] {
         assert_eq!(
-            ask(case),
-            Ok(Asked::Judged),
+            failures(case.clone()),
+            [""; 0],
             "{} is not answered as stated",
             case.id
         );
@@ -377,6 +388,10 @@ fn a_planted_wrong_answer_fails() {
         "an accepted pattern said to be refused",
         with(&accepted, syntax.verdict.clone()),
     ));
+    planted.push((
+        "an accepted pattern said to be refused for its length",
+        with(&accepted, length.verdict.clone()),
+    ));
     let Verdict::Refused(Refused::Syntax {
         description,
         position,
@@ -411,6 +426,10 @@ fn a_planted_wrong_answer_fails() {
         "a refusal said to be accepted",
         with(&syntax, accepted.verdict.clone()),
     ));
+    planted.push((
+        "a refusal said to be for its length",
+        with(&syntax, length.verdict.clone()),
+    ));
     let Verdict::Refused(Refused::Constraint {
         constraint,
         description,
@@ -442,6 +461,10 @@ fn a_planted_wrong_answer_fails() {
         wrong(constraint, description, &format!("{message}.")),
     ));
     planted.push((
+        "a refusal for its length said to be accepted",
+        with(&length, accepted.verdict.clone()),
+    ));
+    planted.push((
         "a length said to be a syntax error",
         with(&length, syntax.verdict.clone()),
     ));
@@ -454,7 +477,7 @@ fn a_planted_wrong_answer_fails() {
         with(&options, accepted.verdict.clone()),
     ));
     for (what, case) in planted {
-        assert!(ask(&case).is_err(), "the reader passed {what}");
+        assert_eq!(failures(case).len(), 1, "the reader passed {what}");
     }
 }
 
