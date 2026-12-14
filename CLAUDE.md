@@ -116,7 +116,7 @@ what a release of a Rust port needs.
 
 Each is easy to break silently; the test that holds it is named.
 
-- **Every case of the hub's suite that a `&str` can hold runs and passes**: 12,817 of 16,134, and
+- **Every case of the hub's suite that a `&str` can hold runs and passes**: 13,198 of 16,515, and
   the 3,317 whose pattern or input is an array of code points are skipped, which the contract allows
   for a string type that holds no lone surrogate. Both counts are asserted by family, so a change of
   the pin shows what it brings. Five of the cases run give an option below zero, which no `usize`
