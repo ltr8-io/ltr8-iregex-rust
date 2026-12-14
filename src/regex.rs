@@ -2,8 +2,9 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use core::fmt;
 use core::hash::{Hash, Hasher};
+use core::str::FromStr;
 
-use crate::category::GeneralCategorySource;
+use crate::category::{GeneralCategory, Source};
 use crate::compile::{self, Program};
 use crate::error::{BuildError, Constraint, ConstraintError, IRegexError};
 use crate::matcher::{self, Cost};
@@ -15,12 +16,12 @@ const UPPER_BOUND: usize = 8192;
 /// The greatest length of a pattern, in UTF-8 bytes, where none is set.
 const DEFAULT_MAX_LENGTH: usize = 1024;
 
-type Source = Arc<dyn GeneralCategorySource>;
-
 /// A pattern that is an I-Regexp, ready to match.
 ///
 /// It is immutable, and it is `Send` and `Sync`: one may be shared between threads, and a match
-/// keeps nothing for the next. Cloning it is cheap, since a clone shares the compiled pattern.
+/// keeps nothing for the next. It is also `UnwindSafe` and `RefUnwindSafe`, since a source of
+/// categories that panics leaves nothing half-done in it. Cloning it is cheap, since a clone shares
+/// the compiled pattern.
 #[derive(Clone)]
 pub struct IRegex {
     pattern: String,
@@ -43,18 +44,45 @@ impl IRegex {
     /// Reads a pattern as [`parse`](Self::parse) does, with a source of general categories of the
     /// caller's.
     ///
-    /// Each call makes a source of its own, which is never equal to another's: use an
-    /// [`IRegexParser`] to read many patterns with one.
+    /// The source is any function or closure from a `char` to a [`GeneralCategory`], so a function,
+    /// a boxed closure and a reference to one are sources already. To share one source of state
+    /// between patterns, or with the rest of a program, capture an `Arc` in the closure:
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use ltr8_iregex::{GeneralCategory, IRegex};
+    ///
+    /// struct Table(Vec<GeneralCategory>);
+    /// let table = Arc::new(Table(vec![GeneralCategory::Lu; 128]));
+    /// let for_a = {
+    ///     let table = Arc::clone(&table);
+    ///     move |c: char| table.0.get(c as usize).copied().unwrap_or(GeneralCategory::Cn)
+    /// };
+    /// let for_b = move |c: char| table.0.get(c as usize).copied().unwrap_or(GeneralCategory::Cn);
+    /// let upper = IRegex::parse_with(r"\p{Lu}+", for_a)?;
+    /// let other = IRegex::parse_with(r"\P{Lu}", for_b)?;
+    /// assert!(upper.matches("ABC") && !other.matches("A") && other.matches("\u{300}"));
+    /// # Ok::<(), ltr8_iregex::IRegexError>(())
+    /// ```
+    ///
+    /// The source is asked only while matching, and about a [`char`], which is never a surrogate.
+    /// It may be asked more than once for one character, and in no set order. It must be pure and
+    /// total, and it is shared between threads that share the pattern. A source that panics makes
+    /// `matches` panic: that is the source's, the library does not catch it, and the next match
+    /// of the pattern is unaffected.
+    ///
+    /// Each call makes a source of its own, so two patterns it reads are never equal, even of one
+    /// text: use an [`IRegexParser`] to read many patterns with one source.
     ///
     /// # Errors
     ///
     /// As [`parse`](Self::parse).
     pub fn parse_with(
         pattern: &str,
-        source: impl GeneralCategorySource + 'static,
+        source: impl Fn(char) -> GeneralCategory + Send + Sync + 'static,
     ) -> Result<Self, IRegexError> {
         let parser = IRegexParser {
-            source: Some(Arc::new(source)),
+            source: Some(Source(Arc::new(source))),
             ..IRegexParser::default()
         };
         parser.parse(pattern)
@@ -92,7 +120,7 @@ impl IRegex {
 
     /// As `matches`, and what the match cost.
     pub(crate) fn matches_costing(&self, input: &str) -> (bool, Cost) {
-        matcher::run(&self.program, self.source.as_deref(), input)
+        matcher::run(&self.program, self.source.as_ref().map(|s| &*s.0), input)
     }
 
     /// The number of instructions of the program, the one that accepts included.
@@ -118,20 +146,32 @@ impl fmt::Display for IRegex {
     }
 }
 
-/// Two are equal when their patterns are, and they ask the same source: the library's own, or the
-/// one a parser holds, which its patterns share. A pattern is equal to itself and its clones.
+/// Two are equal when their texts are, and they ask the same source of categories. That is so of
+/// two patterns with the library's own table, and of two read by one parser or by clones of it,
+/// which share the parser's source, and of a pattern and its clones. It is not so of two read by
+/// two parsers, or by two calls of `parse_with`, given a source each, even where the sources are
+/// the same function: a source is a function, and functions have no equality to ask.
 impl PartialEq for IRegex {
     fn eq(&self, other: &Self) -> bool {
         self.pattern == other.pattern
             && match (&self.source, &other.source) {
                 (None, None) => true,
-                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (Some(a), Some(b)) => Arc::ptr_eq(&a.0, &b.0),
                 _ => false,
             }
     }
 }
 
 impl Eq for IRegex {}
+
+impl FromStr for IRegex {
+    type Err = IRegexError;
+
+    /// As [`IRegex::parse`].
+    fn from_str(pattern: &str) -> Result<Self, Self::Err> {
+        Self::parse(pattern)
+    }
+}
 
 impl Hash for IRegex {
     fn hash<H: Hasher>(&self, state: &mut H) {
@@ -141,9 +181,12 @@ impl Hash for IRegex {
 
 /// Reads patterns of lengths and with a category source that the caller has chosen.
 ///
-/// It is immutable, and `Send` and `Sync`, and reads any number of patterns. What it was made with
-/// is no part of what a pattern answers: two patterns of one text and one source are equal whatever
-/// lengths they were read under.
+/// It is immutable, and `Send` and `Sync`, `UnwindSafe` and `RefUnwindSafe`, and reads any number
+/// of patterns. What it was made with is no part of what a pattern answers: two patterns of one
+/// text and one source are equal whatever lengths they were read under. The patterns of one
+/// parser, and of its clones, share its source, so they are equal where their texts are. Two
+/// parsers each given a source make patterns that are not equal, even where the sources are one
+/// function.
 #[derive(Clone)]
 pub struct IRegexParser {
     min_length: usize,
@@ -218,13 +261,23 @@ impl fmt::Debug for IRegexParser {
     }
 }
 
-/// The options of an [`IRegexParser`].
+/// The options of an [`IRegexParser`]. Parsers built from clones of one builder share its source.
 #[derive(Clone)]
 #[must_use]
 pub struct IRegexParserBuilder {
     min_length: usize,
     max_length: usize,
     source: Option<Source>,
+}
+
+impl fmt::Debug for IRegexParserBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("IRegexParserBuilder")
+            .field("min_length", &self.min_length)
+            .field("max_length", &self.max_length)
+            .field("source", &self.source.as_ref().map(|_| "custom"))
+            .finish()
+    }
 }
 
 impl IRegexParserBuilder {
@@ -241,9 +294,14 @@ impl IRegexParserBuilder {
     }
 
     /// What answers a code point's general category while matching, in place of the library's own
-    /// table.
-    pub fn general_category(mut self, source: impl GeneralCategorySource + 'static) -> Self {
-        self.source = Some(Arc::new(source));
+    /// table: a function or closure from a `char` to a [`GeneralCategory`], as
+    /// [`IRegex::parse_with`] takes, whose documentation says what is asked of it and how to share
+    /// one. Every pattern the parser reads shares this one source.
+    pub fn general_category(
+        mut self,
+        source: impl Fn(char) -> GeneralCategory + Send + Sync + 'static,
+    ) -> Self {
+        self.source = Some(Source(Arc::new(source)));
         self
     }
 

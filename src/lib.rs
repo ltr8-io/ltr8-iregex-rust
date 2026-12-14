@@ -6,9 +6,8 @@
 //! - [`IRegexParser`] reads patterns of a length the caller sets, and with a category source of
 //!   the caller's.
 //! - [`IRegexError`] says why a pattern is refused, and where.
-//! - [`GeneralCategory`] and [`GeneralCategorySource`] are how a caller supplies the Unicode
-//!   general categories that `\p{..}` asks for, in place of the library's own table of
-//!   [`UNICODE_VERSION`].
+//! - [`GeneralCategory`] is what a caller's function answers, to supply the Unicode general
+//!   categories that `\p{..}` asks for in place of the library's own table of [`UNICODE_VERSION`].
 //!
 //! ```
 //! use ltr8_iregex::IRegex;
@@ -37,7 +36,7 @@ mod show;
 mod table;
 mod tree;
 
-pub use category::{GeneralCategory, GeneralCategorySource};
+pub use category::GeneralCategory;
 pub use error::{BuildError, Constraint, ConstraintError, IRegexError, Reason, SyntaxError};
 pub use regex::{IRegex, IRegexParser, IRegexParserBuilder};
 

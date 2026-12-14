@@ -65,7 +65,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | The pattern refused, whole | `SyntaxError::pattern()`, `ConstraintError::pattern()` |
 | Why a pattern's length was refused | `ConstraintError::constraint()`, `limit()`, `description()`, `message()` |
 | Options that make no parser | `BuildError`, from `build()` |
-| What answers a category | `GeneralCategorySource`, and the 29 `GeneralCategory` it answers with |
+| What answers a category | a function `Fn(char) -> GeneralCategory + Send + Sync + 'static`, and the 29 `GeneralCategory` it answers with |
 | The Unicode version of the library's table | `UNICODE_VERSION` |
 
 That is the whole of it. The syntax tree, the automaton and the table of categories are private.
@@ -75,10 +75,15 @@ What Rust asks of a value besides:
 - `IRegexError` is the one error of a parse, and is `#[non_exhaustive]`: `Syntax` holds a
   `SyntaxError` and `Constraint` a `ConstraintError`. They are two types, so that a caller tells a
   pattern the library declines from text that is no I-Regexp. Each, and `BuildError`, implements
-  `std::error::Error`, and holds nothing that a log would have to guard against.
-- An `IRegex` is immutable, `Send` and `Sync`, and cheap to clone. It is equal to another of the
-  same pattern that asks the same source of categories: the library's own table, or the source that
-  one `IRegexParser` gave both. It is hashable, and its `Display` is its pattern.
+  `std::error::Error`. `IRegexError` shows the inner error whole, so its `source()` is none. The
+  `message()` of an error is safe to log whatever the pattern; `pattern()` is the raw text, and is
+  not.
+- An `IRegex` is immutable, `Send`, `Sync`, `UnwindSafe` and `RefUnwindSafe`, and cheap to clone.
+  `"a+".parse::<IRegex>()` is `IRegex::parse`. Two are equal when their texts are and they ask the
+  same source of categories: the library's own table, or the source of one `IRegexParser`, which
+  its patterns and its clones' share. Two parsers given a source each make patterns that are not
+  equal, though the sources are one function, and nor are two read by two calls of `parse_with`.
+  It is hashable, and its `Display` is its pattern.
 - An `IRegexParser` is made once, is immutable, and reads any number of patterns.
 - A pattern or an input is a `&str`. Nothing in the library panics, on any pattern or input; only a
   source of categories that panics makes `matches` do so.
@@ -205,9 +210,10 @@ assert_eq!(ltr8_iregex::UNICODE_VERSION, "18.0.0");
 
 ### Supplying the categories
 
-`IRegex::parse_with(pattern, source)` and `IRegexParser::builder().general_category(source)` take a
-`GeneralCategorySource`: a function or closure from a `char` to a `GeneralCategory`, or any type
-that implements the trait.
+`IRegex::parse_with(pattern, source)` and `IRegexParser::builder().general_category(source)` take
+a function or closure `Fn(char) -> GeneralCategory + Send + Sync + 'static`. A function, a boxed
+closure (`Box<dyn Fn(char) -> GeneralCategory + Send + Sync>`) and a reference to one are sources
+already, and a closure that captures an `Arc` shares what the `Arc` holds.
 
 ```rust
 use ltr8_iregex::{GeneralCategory, IRegex};
@@ -224,6 +230,23 @@ assert!(!letter.matches("\u{237}"));
 assert!(IRegex::parse(r"\p{L}").unwrap().matches("\u{237}")); // the library's own table
 ```
 
+A source of state that two parsers, or a parser and the rest of a program, share is an `Arc`
+captured by a closure for each:
+
+```rust
+use std::sync::Arc;
+use ltr8_iregex::{GeneralCategory, IRegexParser};
+
+struct Table(Vec<GeneralCategory>);
+let table = Arc::new(Table(vec![GeneralCategory::Lu; 128]));
+let at = |table: &Table, c: char| table.0.get(c as usize).copied().unwrap_or(GeneralCategory::Cn);
+let (for_a, for_b) = (Arc::clone(&table), table);
+let a = IRegexParser::builder().general_category(move |c| at(&for_a, c)).build().unwrap();
+let b = IRegexParser::builder().general_category(move |c| at(&for_b, c)).build().unwrap();
+assert!(a.parse(r"\p{Lu}+").unwrap().matches("ABC"));
+assert!(b.parse(r"\p{Lu}+").unwrap().matches("ABC"));
+```
+
 - **The answer is a `GeneralCategory`, and it cannot be wrong.** The enum has the 29 categories a
   scalar value can have and no `Cs`, so a source that answers a surrogate's category, or a string
   that is no category, or a group such as `L`, does not compile. A `char` is never a surrogate, so
@@ -231,8 +254,9 @@ assert!(IRegex::parse(r"\p{L}").unwrap().matches("\u{237}")); // the library's o
 - It is asked only while matching, only when a `\p{..}` or `\P{..}`, alone or in a class, is tested
   against a character of the input, and perhaps more than once for one character, in no set order.
   A pattern with no category escape never asks it.
-- It must be pure, total and safe to call from any thread a pattern is shared with: the trait needs
-  `Send + Sync`. A source that panics makes `matches` panic, and the library does not catch it.
+- It must be pure, total and safe to call from any thread a pattern is shared with, so it is
+  `Send + Sync`. A source that panics makes `matches` panic, and the library does not catch it. The
+  next match of the pattern is right: a match keeps nothing in the pattern.
 
 ## Rules a newcomer meets
 
@@ -267,7 +291,7 @@ assert!(IRegex::parse(r"\p{L}").unwrap().matches("\u{237}")); // the library's o
   automaton's instructions visited at most once, so no pattern makes matching worse than linear.
   But a character may take a step through all 200,000 instructions. On one development machine in a
   release build, `(a?){99999}` took about half a millisecond for each character of input, and
-  `[A-Z]{3}-[0-9]{4}` matched `ABC-1234` in about a microsecond. The figures are indicative. A
+  `[A-Z]{3}-[0-9]{4}` matched `ABC-1234` in about 0.11 microseconds. The figures are indicative. A
   program that takes both patterns and inputs from untrusted sources bounds the length of the
   input too.
 - **A match holds memory in line with the pattern and not the input.** It allocates a mark for each

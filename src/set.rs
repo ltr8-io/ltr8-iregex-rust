@@ -1,6 +1,6 @@
 use alloc::vec::Vec;
 
-use crate::category::{self, GeneralCategory, GeneralCategorySource};
+use crate::category::{self, GeneralCategory, SourceFn};
 
 /// A class, or a category escape, as the characters it holds.
 #[derive(Debug, Clone)]
@@ -34,7 +34,7 @@ impl CharSet {
 
     /// Whether the set holds `c`. It asks for a category once at most, and only when the ranges do
     /// not decide.
-    pub(crate) fn contains(&self, c: char, source: Option<&dyn GeneralCategorySource>) -> bool {
+    pub(crate) fn contains(&self, c: char, source: Option<&SourceFn>) -> bool {
         let code_point = c as u32;
         let at = self.ranges.partition_point(|&(_, last)| last < code_point);
         let in_ranges = self
@@ -45,9 +45,9 @@ impl CharSet {
         held != self.negated
     }
 
-    fn has_category(&self, c: char, source: Option<&dyn GeneralCategorySource>) -> bool {
+    fn has_category(&self, c: char, source: Option<&SourceFn>) -> bool {
         let found = match source {
-            Some(source) => source.general_category(c),
+            Some(source) => source(c),
             None => category::of(c),
         };
         self.categories & found.bit() != 0

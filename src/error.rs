@@ -231,14 +231,9 @@ impl fmt::Display for IRegexError {
     }
 }
 
-impl Error for IRegexError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::Syntax(error) => Some(error),
-            Self::Constraint(error) => Some(error),
-        }
-    }
-}
+// `Display` shows the inner error whole, so `source` returns none: a chain that printed both would
+// print it twice.
+impl Error for IRegexError {}
 
 impl From<SyntaxError> for IRegexError {
     fn from(error: SyntaxError) -> Self {

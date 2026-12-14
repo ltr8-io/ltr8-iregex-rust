@@ -108,8 +108,9 @@ what a release of a Rust port needs.
 - No literal control, BOM, NEL, LS or PS character in source or tests: an escape.
 - Prose wraps at 100 columns, tables and URLs apart. `rustfmt` wraps no comment, so the length of
   one is checked by hand.
-- No panic that a pattern or an input can reach. `src/` has no `unwrap`, `expect` or `panic!`; an
-  index into the arena or the program is into what the library made itself.
+- No panic that a pattern or an input can reach. Outside the test modules `src/` has no `unwrap`,
+  `expect` or `panic!`; the test modules unwrap freely. An index into the arena or the program is
+  into what the library made itself.
 
 ## Invariants
 
@@ -161,13 +162,27 @@ Each is easy to break silently; the test that holds it is named.
 - **The licence of the Unicode data travels with the crate**: `LICENSE-unicode.txt` is the data
   files' `license.txt` byte for byte, is in `include`, and `NOTICE` names it
   (`the_licence_the_crate_carries_is_the_data_files`).
-- **A source answers with a `GeneralCategory`**, which has no `Cs` and no group, so a bad answer is
-  not written. It is asked only while matching, and only when a category test is reached
-  (`a_source_is_asked_only_while_matching_and_only_when_a_test_needs_it`).
+- **A source is a function to a `GeneralCategory`**, which has no `Cs` and no group, so a bad answer
+  is not written. There is no trait: a boxed closure and a reference are sources already
+  (`a_source_may_be_any_function_a_boxed_closure_or_a_reference`). It is asked only while matching,
+  and only when a category test is reached, and a pattern with none never asks it
+  (`a_source_is_asked_only_while_matching_and_only_when_a_test_needs_it`). Its questions come in the
+  order every port keeps, branch after branch of a `Split`
+  (`the_order_of_a_sources_questions_is_the_order_of_the_program`).
+- **Two patterns are equal where their texts are and they share a source**: the library's table,
+  or one parser's, which its patterns and its clones' share. Two parsers given a source each make
+  unequal patterns, even from one function
+  (`patterns_of_one_parser_are_equal_where_their_texts_are_and_those_of_two_are_not`).
 - **Bytes that are no UTF-8 match nothing**, and are judged before the source is asked anything
   (`bytes_that_are_no_utf8_match_nothing`).
 - **`IRegex`, `IRegexParser` and the errors are `Send` and `Sync`**, immutable, and `matches` keeps
-  nothing (`the_types_are_send_and_sync`, `one_pattern_is_shared_between_threads`).
+  nothing (`the_types_are_send_and_sync`, `one_pattern_is_shared_between_threads`). `IRegex` and
+  `IRegexParser` are `UnwindSafe` and `RefUnwindSafe` on the word of `Source` in `src/category.rs`,
+  which a source that panics does not break (`a_panicking_source_leaves_the_next_match_right`).
+- **`IRegexError` shows its inner error through `Display` and so has no `source()`**, or a chain
+  would print it twice (`a_syntax_error_says_what_where_and_of_which_pattern`).
+- **The expansion limit is refused where the hub states**: `(a{150000}){2}` at 11, `a{199999}b*` at
+  10 (`the_expansion_is_refused_at_the_position_the_hub_states`).
 - **The errors and the enums that may gain a member are `#[non_exhaustive]`**: `IRegexError`,
   `Reason`, `Constraint` and `BuildError`. `GeneralCategory` is not: the 29 are the RFC's grammar
   and Unicode's general category, and a `match` over them needs no arm for the rest.

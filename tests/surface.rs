@@ -2,13 +2,14 @@
 
 use std::collections::HashSet;
 use std::error::Error;
+use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::thread;
 
 use ltr8_iregex::{
-    BuildError, Constraint, GeneralCategory, GeneralCategorySource, IRegex, IRegexError,
-    IRegexParser, Reason, SyntaxError, UNICODE_VERSION,
+    BuildError, Constraint, GeneralCategory, IRegex, IRegexError, IRegexParser, Reason,
+    SyntaxError, UNICODE_VERSION,
 };
 
 fn syntax(pattern: &str) -> SyntaxError {
@@ -17,6 +18,8 @@ fn syntax(pattern: &str) -> SyntaxError {
         other => panic!("{pattern:?} should be refused as no I-Regexp: {other:?}"),
     }
 }
+
+const EXPECTED_PADCOUNT: [bool; 6] = [false, true, true, true, false, false];
 
 #[test]
 fn the_types_are_send_and_sync() {
@@ -111,7 +114,8 @@ fn a_syntax_error_says_what_where_and_of_which_pattern() {
     assert_eq!(error.message(), error.to_string());
     let wrapped = IRegex::parse("\u{e9}\\d").expect_err("refused");
     assert_eq!(wrapped.to_string(), error.to_string());
-    assert!(wrapped.source().is_some());
+    // `Display` shows the inner error whole, so a chain must not show it a second time.
+    assert!(wrapped.source().is_none());
     assert_eq!(IRegexError::from(error.clone()), wrapped);
 }
 
@@ -233,42 +237,224 @@ fn options_that_make_no_parser_are_refused_when_built() {
 
 #[test]
 fn a_source_is_asked_only_while_matching_and_only_when_a_test_needs_it() {
-    static MATCHING: AtomicBool = AtomicBool::new(false);
-    static ASKED: AtomicUsize = AtomicUsize::new(0);
-    struct Digits;
-    impl GeneralCategorySource for Digits {
-        fn general_category(&self, c: char) -> GeneralCategory {
-            assert!(MATCHING.load(SeqCst), "asked while a pattern was read");
-            ASKED.fetch_add(1, SeqCst);
+    let matching = Arc::new(AtomicBool::new(false));
+    let asked = Arc::new(AtomicUsize::new(0));
+    let (during, count) = (Arc::clone(&matching), Arc::clone(&asked));
+    let parser = IRegexParser::builder()
+        .general_category(move |c: char| {
+            assert!(during.load(SeqCst), "asked while a pattern was read");
+            count.fetch_add(1, SeqCst);
             if c.is_ascii_digit() {
                 GeneralCategory::Nd
             } else {
                 GeneralCategory::Cn
             }
-        }
-    }
-    let parser = IRegexParser::builder()
-        .general_category(Digits)
+        })
         .build()
         .expect("a parser");
     let digits = parser.parse(r"\p{Nd}+[^\P{Nd}x]").expect("a pattern");
     let letters = parser.parse("[a-z]+").expect("a pattern");
-    MATCHING.store(true, SeqCst);
+    matching.store(true, SeqCst);
     assert!(letters.matches("abc"));
-    assert_eq!(ASKED.load(SeqCst), 0, "no category test, no question");
+    // The ranges of `[a-z]` do not decide an upper-case letter, and no category is tested for it.
+    assert!(!letters.matches("ABC"));
+    assert!(!letters.matches("ab\u{300}"));
+    assert_eq!(asked.load(SeqCst), 0, "no category test, no question");
     assert!(digits.matches("123"));
     assert!(!digits.matches("12a"));
     assert!(!digits.matches("12x"));
-    assert!(ASKED.load(SeqCst) > 0);
-    // Patterns of one parser share its source, so they are equal where their texts are.
-    assert_eq!(
-        digits,
-        parser.parse(r"\p{Nd}+[^\P{Nd}x]").expect("a pattern")
-    );
+    assert!(asked.load(SeqCst) > 0);
+}
+
+#[test]
+fn a_source_may_be_any_function_a_boxed_closure_or_a_reference() {
+    fn nd_for_digits(c: char) -> GeneralCategory {
+        if c.is_ascii_digit() {
+            GeneralCategory::Nd
+        } else {
+            GeneralCategory::Cn
+        }
+    }
+    let boxed: Box<dyn Fn(char) -> GeneralCategory + Send + Sync> = Box::new(nd_for_digits);
+    let referenced: &'static (dyn Fn(char) -> GeneralCategory + Send + Sync) = &nd_for_digits;
+    let shared = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&shared);
+    let counting = move |c: char| {
+        counted.fetch_add(1, SeqCst);
+        nd_for_digits(c)
+    };
+    for regex in [
+        IRegex::parse_with(r"\p{Nd}+", nd_for_digits),
+        IRegex::parse_with(r"\p{Nd}+", boxed),
+        IRegex::parse_with(r"\p{Nd}+", referenced),
+        IRegex::parse_with(r"\p{Nd}+", counting),
+    ] {
+        let regex = regex.expect("a pattern");
+        assert!(regex.matches("2026"));
+        assert!(!regex.matches("20x6"));
+    }
+    assert!(shared.load(SeqCst) > 0, "a closure's state is the caller's");
+}
+
+#[test]
+fn patterns_of_one_parser_are_equal_where_their_texts_are_and_those_of_two_are_not() {
+    fn digits(c: char) -> GeneralCategory {
+        if c.is_ascii_digit() {
+            GeneralCategory::Nd
+        } else {
+            GeneralCategory::Cn
+        }
+    }
+    let one = IRegexParser::builder()
+        .general_category(digits)
+        .build()
+        .expect("a parser");
+    let clone = one.clone();
+    let two = IRegexParser::builder()
+        .general_category(digits)
+        .build()
+        .expect("a parser");
+    let text = r"\p{Nd}+";
+    let first = one.parse(text).expect("a pattern");
+    // One parser, its clone, and the pattern's own clone share the source.
+    assert_eq!(first, one.parse(text).expect("a pattern"));
+    assert_eq!(first, clone.parse(text).expect("a pattern"));
+    assert_eq!(first, first.clone());
+    assert_ne!(first, one.parse(r"\p{Nd}").expect("a pattern"));
+    // Two parsers given a source each are not equal, though the source is one function.
+    assert_ne!(first, two.parse(text).expect("a pattern"));
     assert_ne!(
-        digits,
-        IRegex::parse(r"\p{Nd}+[^\P{Nd}x]").expect("a pattern")
+        IRegex::parse_with(text, digits).expect("a pattern"),
+        IRegex::parse_with(text, digits).expect("a pattern")
     );
+    // A pattern of the library's own table is equal to another of it, and to none of a source.
+    assert_eq!(
+        IRegex::parse(text).expect("a pattern"),
+        IRegex::parse(text).expect("a pattern")
+    );
+    assert_ne!(first, IRegex::parse(text).expect("a pattern"));
+    // Equal patterns hash alike.
+    let set: HashSet<IRegex> = [first.clone(), clone.parse(text).expect("a pattern")].into();
+    assert_eq!(set.len(), 1);
+}
+
+#[test]
+fn the_order_of_a_sources_questions_is_the_order_of_the_program() {
+    // A source that is not pure, which the documentation forbids, shows the order of its
+    // questions: it says `Lu` to the first and nothing to the rest. The branch that comes second
+    // in the pattern is asked first, as every port does.
+    let first_is_lu = || {
+        let calls = AtomicUsize::new(0);
+        move |_: char| {
+            if calls.fetch_add(1, SeqCst) == 0 {
+                GeneralCategory::Lu
+            } else {
+                GeneralCategory::Cn
+            }
+        }
+    };
+    let regex = IRegex::parse_with(r"\p{Lu}x|\p{Ll}y", first_is_lu()).expect("a pattern");
+    assert!(!regex.matches("ax"));
+    assert!(!regex.matches("ay"));
+    let regex = IRegex::parse_with(r"\p{Ll}x|\p{Lu}y", first_is_lu()).expect("a pattern");
+    assert!(regex.matches("ay"));
+}
+
+#[test]
+fn a_long_run_of_one_source_asks_in_the_same_order_whatever_the_padding() {
+    // The hub's padcount corpus: a group repeated past the point that the program is wide.
+    // The answers come from a counter, so a change in the order of the questions shows.
+    let counter = AtomicUsize::new(0);
+    let source = move |_: char| match counter.fetch_add(1, SeqCst) % 3 {
+        0 => GeneralCategory::Nd,
+        1 => GeneralCategory::Pe,
+        _ => GeneralCategory::Lu,
+    };
+    let regex =
+        IRegex::parse_with("([^\\p{Nd}]+\u{FFFD}|\\P{Pe})(|){600}", source).expect("a pattern");
+    let verdicts: Vec<bool> = ["", "a", "\u{FFFD}", "a\u{FFFD}", "ab", "aa\u{FFFD}"]
+        .iter()
+        .map(|text| regex.matches(text))
+        .collect();
+    assert_eq!(verdicts, EXPECTED_PADCOUNT);
+}
+
+#[test]
+fn a_panicking_source_leaves_the_next_match_right() {
+    fn is_unwind_safe<T: UnwindSafe + RefUnwindSafe>() {}
+    is_unwind_safe::<IRegex>();
+    is_unwind_safe::<IRegexParser>();
+    is_unwind_safe::<IRegexError>();
+    is_unwind_safe::<BuildError>();
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&calls);
+    let regex = IRegex::parse_with(r"(\p{Nd}|a)+", move |c: char| {
+        if counted.fetch_add(1, SeqCst) == 2 {
+            panic!("a source that fails once");
+        }
+        if c.is_ascii_digit() {
+            GeneralCategory::Nd
+        } else {
+            GeneralCategory::Cn
+        }
+    })
+    .expect("a pattern");
+    // The panic is the source's, so a caller who catches it holds a pattern that still answers.
+    let outcome = std::panic::catch_unwind(|| regex.matches("12345"));
+    assert!(outcome.is_err());
+    assert!(regex.matches("12345"));
+    assert!(regex.matches("1a2"));
+    assert!(!regex.matches("1b2"));
+}
+
+#[test]
+fn a_parser_and_its_builder_have_debug_and_a_pattern_is_read_from_str() {
+    let builder = IRegexParser::builder().max_length(2000);
+    assert_eq!(
+        format!("{builder:?}"),
+        "IRegexParserBuilder { min_length: 0, max_length: 2000, source: None }"
+    );
+    let with_source = builder.general_category(|_| GeneralCategory::Cn);
+    assert!(format!("{with_source:?}").ends_with("source: Some(\"custom\") }"));
+    let parser = with_source.build().expect("a parser");
+    assert!(format!("{parser:?}").starts_with("IRegexParser { min_length: 0, max_length: 2000"));
+
+    let regex: IRegex = "a{2}".parse().expect("a pattern");
+    assert!(regex.matches("aa"));
+    assert_eq!(regex, IRegex::parse("a{2}").expect("a pattern"));
+    let Err(IRegexError::Syntax(error)) = "a{2".parse::<IRegex>() else {
+        panic!("read")
+    };
+    assert_eq!(error.position(), 1);
+}
+
+#[test]
+fn a_build_error_says_which_option_is_wrong() {
+    let above = IRegexParser::builder().max_length(8193).build();
+    assert_eq!(above.unwrap_err().to_string(), "max_length is above 8192");
+    let inverted = IRegexParser::builder().min_length(5).max_length(4).build();
+    assert_eq!(
+        inverted.unwrap_err().to_string(),
+        "min_length is above max_length"
+    );
+    assert_eq!(
+        IRegexParser::builder()
+            .max_length(0)
+            .build()
+            .unwrap_err()
+            .to_string(),
+        "max_length is below 1"
+    );
+}
+
+#[test]
+fn the_expansion_is_refused_at_the_position_the_hub_states() {
+    for (pattern, position) in [("(a{150000}){2}", 11), ("a{199999}b*", 10)] {
+        let error = syntax(pattern);
+        assert_eq!(error.reason(), Reason::TooManyStates, "{pattern}");
+        assert_eq!(error.position(), position, "{pattern}");
+    }
 }
 
 #[test]

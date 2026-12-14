@@ -1,11 +1,13 @@
 use alloc::sync::Arc;
 use core::fmt;
+use core::panic::{RefUnwindSafe, UnwindSafe};
 
 /// A Unicode general category that a scalar value can have: the 29 that RFC 9485 names, which are
 /// all of Unicode's but `Cs`, the category of the surrogates.
 ///
-/// A [`GeneralCategorySource`] answers with one of these, so that it cannot answer with a
-/// surrogate's category, or with a string that names no category: neither can be written.
+/// A source of categories (a function of `char`) answers with one of these, so that it cannot
+/// answer with a surrogate's category, or with a string that names no category: neither can be
+/// written.
 ///
 /// The variants are the two-letter aliases of the Unicode Character Database. The list is the
 /// RFC's and Unicode's own, which add no category to the general category, so the enum is not
@@ -108,45 +110,20 @@ impl fmt::Display for GeneralCategory {
 }
 
 /// What answers a code point's general category while a pattern is matched, in place of the
-/// library's own table: `\p{Lu}` and `\P{Lu}`, alone or in a class, ask it.
-///
-/// A function or a closure from a [`char`] to a [`GeneralCategory`] is one, so a caller who needs
-/// two programs to agree on one Unicode version passes both the same:
-///
-/// ```
-/// use ltr8_iregex::{GeneralCategory, IRegex};
-///
-/// let digits_are_letters = |c: char| {
-///     if c.is_ascii_digit() { GeneralCategory::Lu } else { GeneralCategory::Cn }
-/// };
-/// let regex = IRegex::parse_with(r"\p{Lu}+", digits_are_letters)?;
-/// assert!(regex.matches("2026"));
-/// # Ok::<(), ltr8_iregex::IRegexError>(())
-/// ```
-///
-/// The source is asked only while matching, and about a [`char`], which is never a surrogate. It
-/// may be asked more than once for one character, and in no set order. It must be pure and total,
-/// and it is shared between threads that share the pattern. A source that panics makes `matches`
-/// panic: that is the source's, and the library does not catch it.
-pub trait GeneralCategorySource: Send + Sync {
-    /// The general category of `c`.
-    fn general_category(&self, c: char) -> GeneralCategory;
-}
+/// library's own table. It is the type that [`IRegex::parse_with`](crate::IRegex::parse_with) and
+/// [`IRegexParserBuilder::general_category`](crate::IRegexParserBuilder::general_category) take
+/// as a function.
+pub(crate) type SourceFn = dyn Fn(char) -> GeneralCategory + Send + Sync;
 
-impl<F> GeneralCategorySource for F
-where
-    F: Fn(char) -> GeneralCategory + Send + Sync,
-{
-    fn general_category(&self, c: char) -> GeneralCategory {
-        self(c)
-    }
-}
+/// A source of general categories, shared by the patterns of one parser.
+///
+/// It is unwind safe on its own word: a match keeps nothing in a pattern or its source, so a source
+/// that panics leaves the next match what it was.
+#[derive(Clone)]
+pub(crate) struct Source(pub(crate) Arc<SourceFn>);
 
-impl<S: GeneralCategorySource + ?Sized> GeneralCategorySource for Arc<S> {
-    fn general_category(&self, c: char) -> GeneralCategory {
-        (**self).general_category(c)
-    }
-}
+impl UnwindSafe for Source {}
+impl RefUnwindSafe for Source {}
 
 /// The category of `c` in the library's own table, of [`UNICODE_VERSION`](crate::UNICODE_VERSION).
 pub(crate) fn of(c: char) -> GeneralCategory {

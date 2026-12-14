@@ -1,13 +1,13 @@
 //! Matches a whole input against a program, by keeping every state it could be in as it reads.
 //!
 //! There is no backtracking: each character takes one step through the live states, each visited
-//! at most once, so the work is at most the length of the program for each character, and the
-//! memory is the program's and the input's none.
+//! at most once, so the work is at most the length of the program for each character. The memory
+//! is in line with the program, whatever the length of the input.
 
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::category::GeneralCategorySource;
+use crate::category::SourceFn;
 use crate::compile::{Inst, Program};
 
 /// Which instructions a step has visited.
@@ -57,9 +57,11 @@ impl Threads {
             self.work += 1;
             match insts[at as usize] {
                 Inst::Jmp(target) => self.go(target),
+                // The order of the visits is the order a source is asked in, which every port keeps
+                // alike: the first branch is marked first, and the last is read first.
                 Inst::Split(a, b) => {
-                    self.go(b);
                     self.go(a);
+                    self.go(b);
                 }
                 Inst::Char(_) | Inst::Any | Inst::Set(_) | Inst::Match => list.push(at),
             }
@@ -84,11 +86,7 @@ pub(crate) struct Cost {
 }
 
 /// Whether the whole of `input` is in the language of `program`, and what the match cost.
-pub(crate) fn run(
-    program: &Program,
-    source: Option<&dyn GeneralCategorySource>,
-    input: &str,
-) -> (bool, Cost) {
+pub(crate) fn run(program: &Program, source: Option<&SourceFn>, input: &str) -> (bool, Cost) {
     let insts = program.insts.as_slice();
     let mut threads = Threads {
         marks: Marks {
