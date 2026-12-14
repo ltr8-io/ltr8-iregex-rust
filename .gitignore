@@ -2,4 +2,8 @@
 .idea/
 /target/
 .claude/settings.local.json
-.references/
+# The conformance suite, fetched by scripts/fetch-suite.sh, and its staging directory.
+/.suite/
+/.suite.*/
+# The other data the tests read, fetched by scripts/fetch-references.sh.
+/.references/
