@@ -43,11 +43,15 @@ fetch() {
   stage="$(mktemp -d "$REFS/.stage.XXXXXX")"
   local paths=()
   for path in "$@"; do paths+=("$repository-$pin/$path"); done
+  # The archive is written to a file and unpacked from it, as in fetch-suite.sh.
+  local archive="$stage/archive"
   echo "fetch-references: taking $name at $pin"
-  curl --fail --silent --show-error --location --retry 3 \
+  curl --fail --silent --show-error --location --retry 3 --output "$archive" \
     "https://codeload.github.com/ltr8-io/$repository/tar.gz/$pin" \
-    | tar -xzf - -C "$stage" --strip-components=1 "${paths[@]}" \
     || { rm -rf "$stage"; fail "could not fetch $name at $pin"; }
+  gzip -t "$archive" && tar -xzf "$archive" -C "$stage" --strip-components=1 "${paths[@]}" \
+    || { rm -rf "$stage"; fail "the archive of $name at $pin is cut short, or lacks a file"; }
+  rm "$archive"
   printf '%s\n' "$pin" > "$stage/COMMIT"
   rm -rf "$target"
   mv "$stage" "$target"
