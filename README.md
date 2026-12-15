@@ -138,8 +138,8 @@ assert_eq!(too_long.unwrap_err(), BuildError::MaxLengthAboveUpperBound);
   32,768 octets, 11. U+20AC is as dear as U+1F600. Reading a pattern of `a` takes 12 to 25
   nanoseconds an octet, and the check is a small part of it. A pattern of wide code points parses at
   2 to 7 nanoseconds an octet, and there the check is 7% to 27% of the parse. A pattern of more than
-  4,096 octets is refused at the default in about 80 nanoseconds, most of it the error's copy of
-  the pattern.
+  4,096 octets is refused at the default in about 4 nanoseconds, with none of it read, and the
+  error holds nothing of the pattern.
 - An input to `matches` has no limit.
 
 ## Conformance to RFC 9485
