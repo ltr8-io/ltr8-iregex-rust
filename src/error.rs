@@ -6,6 +6,8 @@ use crate::show;
 
 /// The first fault of a pattern that is no I-Regexp, as a code the program can match on.
 ///
+/// A minor version may add a reason; a caller that matches every reason keeps a default arm.
+///
 /// The [`description`](SyntaxError::description) says the same in words, and quotes the code points
 /// at fault.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -126,6 +128,8 @@ impl fmt::Display for SyntaxError {
 impl Error for SyntaxError {}
 
 /// The option of a length that a pattern is refused for.
+///
+/// A minor version may add a constraint; a caller that matches every one keeps a default arm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Constraint {
