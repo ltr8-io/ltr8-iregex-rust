@@ -26,7 +26,9 @@ Nothing is released yet.
 ## Requirements
 
 - Rust 1.85 or later, edition 2024.
-- No dependency at all. The library is `#![no_std]` and needs `alloc`.
+- One dependency, [ltr8-unicode-units](https://github.com/ltr8-io/ltr8-unicode-units-rust), which
+  counts a pattern's code points and quotes a refused pattern. It is not yet released, so it is
+  taken from its repository at a commit. The library is `#![no_std]` and needs `alloc`.
 - No unsafe code: `Cargo.toml` forbids it.
 
 ## A first look
@@ -95,22 +97,23 @@ What Rust asks of a value besides:
 | A pattern | 1,024 | 8,192 |
 
 The limit is this library's, and not RFC 9485's, which gives a pattern no greatest length. It
-protects a program that takes patterns from elsewhere and sets no limit of its own. A length is the
-pattern's in UTF-8, in bytes, which is `pattern.len()`, and is the same in every port so that every
-port refuses the same patterns: a character of ASCII is one, any other two to four. A caller who
-needs longer patterns says so where a parser is made:
+protects a program that takes patterns from elsewhere and sets no limit of its own. **A length is
+the pattern's in code points**, and is the same in every port so that every port refuses the same
+patterns: `a` is one, `é` is one, and so is U+1F600, whatever the octets of UTF-8 it takes. A
+caller who needs longer patterns says so where a parser is made:
 
 ```rust
 use ltr8_iregex::{BuildError, Constraint, IRegexError, IRegexParser};
 
 let skus = IRegexParser::builder().max_length(4_096).build().unwrap();
-assert!(skus.parse(&"a".repeat(4_096)).is_ok()); // up to 4,096 bytes of UTF-8
+assert!(skus.parse(&"a".repeat(4_096)).is_ok()); // up to 4,096 code points
+assert!(skus.parse(&"\u{1F600}".repeat(4_096)).is_ok()); // of any width
 
 let Err(IRegexError::Constraint(error)) = skus.parse(&"a".repeat(4_097)) else { panic!("read") };
 assert_eq!(error.constraint(), Constraint::MaxLength);
 assert_eq!(
     error.description(),
-    "pattern is longer than the maximum length of 4096 in UTF-8 bytes"
+    "pattern is longer than the maximum length of 4096 in code points"
 );
 
 // A `max_length` above 8,192 makes no parser.
@@ -130,6 +133,18 @@ assert_eq!(too_long.unwrap_err(), BuildError::MaxLengthAboveUpperBound);
   the pattern expands to, which no option raises.
 - **A pattern past 8,192 is not read by this library**, and no value lifts the limit. It takes a
   parser of one's own.
+- **The check reads at most four octets for each code point of the limit**, and not the limit's
+  octets alone: a pattern of at most `max_length` octets is within it, and one of more than four
+  times that is past it, and neither is read. Only a pattern between is counted, and no further than
+  the limit. So it reads at most 4,096 octets by default and 32,768 at the upper bound. Measured on
+  one development machine in a release build, with the noise of a machine that is shared: a
+  pattern of 1,024 octets, 1,024 times `a`, takes under a nanosecond to judge, and one of 1,025
+  takes 1.2 microseconds; 1,024 times U+1F600, the dearest at the default, 4,096 octets, 3.3
+  microseconds; and 8,192 times U+1F600, the dearest at the upper bound, 32,768 octets, 17 to 20.
+  That is 0.5 to 1.3 nanoseconds an octet read, against the 12 to 25 an octet that reading a
+  pattern takes, so a parse of a pattern within the limit costs what it did. A pattern of more than
+  4,096 octets is refused at the default in about 80 nanoseconds, most of it the error's copy of
+  the pattern.
 - An input to `matches` has no limit.
 
 ## Conformance to RFC 9485
@@ -157,7 +172,7 @@ assert_eq!(too_long.unwrap_err(), BuildError::MaxLengthAboveUpperBound);
 - **The grammar's limits are the project's**: groups nest at most 1,000 deep, a quantity is at most
   2,147,483,647, and a pattern expands to at most 200,000 instructions (below).
 
-The project's conformance suite, kept at the hub, holds 16,515 cases. This library runs 13,198 and
+The project's conformance suite, kept at the hub, holds 16,605 cases. This library runs 13,288 and
 passes them all. It skips the 3,317 whose pattern or input is an array of code points, which holds a
 lone surrogate: the suite lets a port whose strings cannot hold one skip those, and no other. The
 tests assert both counts.
@@ -270,12 +285,22 @@ assert!(b.parse(r"\p{Lu}+").unwrap().matches("ABC"));
   the `\` of an escape, the `[` of a class, the `(` of a group, the first character of a class
   range, the quantifier of a piece. A construct cut short by the end of the pattern is reported at
   its start.
-- **A refusal's message can be logged whatever the pattern.** It shows a pattern longer than 64 code
-  points as the 64 around the position refused, each end cut off marked `...`, and shows a control
-  character (U+0000 to U+001F, U+007F to U+009F), U+2028, U+2029, a bidirectional control (U+061C,
-  U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069) as `\uXXXX`, in the pattern and in the
-  description alike, so that a pattern cannot break, forge or reorder a line of a log. `pattern()`
-  is the pattern exactly as passed.
+- **A refusal's message can be logged whatever the pattern.** It quotes the pattern as every ltr8
+  library quotes a text it refused, by ltr8-unicode-units, in double quotes. Of a pattern longer
+  than 40 code points it quotes the 40 around the position refused, from `max(0, min(position - 20,
+  length - 40))`, and writes `...` inside the quotes at each end that is cut. A refusal for the
+  length quotes the first 40. Every control character, `"`, U+2028, U+2029 and invisible character,
+  the bidirectional controls among them, is written `\uXXXX`, or `\u{XXXXX}` beyond the Basic
+  Multilingual Plane, in the pattern and in the description alike, so that a pattern cannot break,
+  forge or reorder a line of a log. One rule is this library's own: a backslash is written as
+  itself, and as `\u005C` only where a `u` follows, since an I-Regexp has no `\u` escape and every
+  `\u` in a message is the quotation's. `\d` is refused as `'\d' is not a valid I-Regexp escape (at
+  position 0 in "\d")`, and `\u` as `'\u005Cu' is not a valid I-Regexp escape (at position 0 in
+  "\u005Cu")`. `pattern()` is the pattern exactly as passed. Placing the window counts the pattern's
+  code points once, about 0.8 nanoseconds an octet: 17 microseconds for a fault in the middle of
+  8,192 code points of mixed width. A message is 141 to 145 octets for a window of ordinary text and
+  a short description, and 391 for a window of 40 code points of U+E0020, each written as
+  `\u{E0020}`, which is near the most a window makes.
 - **A pattern that expands too far is refused at parse.** A bounded quantifier is compiled by
   repeating its atom, and the automaton may hold at most 200,000 instructions, the final accepting
   one included; RFC 9485 allows an implementation to limit bounded quantifiers. A character, `.`, a

@@ -143,6 +143,12 @@ mod tests {
 
     use super::{GeneralCategory, of};
     use crate::table;
+    use ltr8_unicode_units::code_point_name;
+
+    /// A code point's name, for a message.
+    fn named(code_point: u32) -> String {
+        code_point_name(code_point).expect("a code point")
+    }
 
     fn references(path: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -194,12 +200,13 @@ mod tests {
         }
         let mut checked = 0;
         for (code_point, name) in given.iter().enumerate() {
-            let name = name.unwrap_or_else(|| panic!("U+{code_point:04X} has no category"));
+            let name =
+                name.unwrap_or_else(|| panic!("{} has no category", named(code_point as u32)));
             let Some(c) = char::from_u32(code_point as u32) else {
-                assert_eq!(name, "Cs", "U+{code_point:04X}");
+                assert_eq!(name, "Cs", "{}", named(code_point as u32));
                 continue;
             };
-            assert_eq!(of(c), category(name), "U+{code_point:04X}");
+            assert_eq!(of(c), category(name), "{}", named(code_point as u32));
             checked += 1;
         }
         assert_eq!(checked, 0x11_0000 - 0x800, "every scalar value");
@@ -225,7 +232,8 @@ mod tests {
                 checked += 1;
                 if of(c) != stated {
                     wrong.push(format!(
-                        "U+{code_point:04X}: stated {stated}, table {}",
+                        "{}: stated {stated}, table {}",
+                        named(code_point),
                         of(c)
                     ));
                 }

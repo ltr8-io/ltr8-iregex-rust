@@ -284,7 +284,7 @@ fn the_library_answers_every_case() {
             "a family that is not in EXPECTED"
         );
         assert_eq!(suite.files, 11);
-        assert_eq!(suite.cases.len(), 16_515);
+        assert_eq!(suite.cases.len(), 16_605);
         assert_eq!(done.unspeakable, 5, "the cases with an option below zero");
     }
 }
@@ -299,11 +299,11 @@ const EXPECTED: [(&str, usize, usize); 11] = [
     ("code-points", 18, 30),
     ("corpus", 10258, 3266),
     ("grammar", 154, 0),
-    ("lengths", 193, 11),
+    ("lengths", 196, 11),
     ("limits", 465, 0),
     ("quamina", 997, 0),
     ("quantifiers", 92, 0),
-    ("refusals", 388, 10),
+    ("refusals", 475, 10),
 ];
 
 /// The first case of the suite for which `pick` answers yes.

@@ -133,11 +133,10 @@ impl Reader<'_> {
         SyntaxError::new(reason, description, position, self.pattern)
     }
 
-    /// `'c'`, or the code point as `\uXXXX` where it is not shown as it is.
+    /// `'c'`, the code point written as a message writes it.
     fn quoted(c: char) -> String {
         let mut text = String::from("'");
-        // Writing to a `String` cannot fail.
-        let _ = show::code_point(&mut text, c);
+        text.push_str(&show::piece(c.encode_utf8(&mut [0; 4])));
         text.push('\'');
         text
     }
@@ -366,12 +365,11 @@ impl Reader<'_> {
     }
 
     fn invalid_escape(&self, at: usize, c: char) -> SyntaxError {
-        let mut shown = String::new();
-        // Writing to a `String` cannot fail.
-        let _ = show::code_point(&mut shown, c);
+        let mut escape = String::from("\\");
+        escape.push(c);
         self.fail(
             Reason::InvalidEscape,
-            format!("'\\{shown}' is not a valid I-Regexp escape"),
+            format!("'{}' is not a valid I-Regexp escape", show::piece(&escape)),
             at,
         )
     }
@@ -397,14 +395,11 @@ impl Reader<'_> {
         match category_bits(&name) {
             Some(bits) => Ok((bits, negated)),
             None => {
-                let mut shown = String::new();
-                for &c in self.chars[name_start..close].iter().take(16) {
-                    // Writing to a `String` cannot fail.
-                    let _ = show::code_point(&mut shown, c);
-                }
+                let mut shown: String = self.chars[name_start..close].iter().take(16).collect();
                 if close - name_start > 16 {
                     shown.push_str("...");
                 }
+                let shown = show::piece(&shown);
                 let letter = if negated { 'P' } else { 'p' };
                 Err(self.fail(
                     Reason::UnknownCategory,
@@ -484,11 +479,9 @@ impl Reader<'_> {
                 self.at += 1;
                 let high = self.class_range_end()?;
                 if low > high {
-                    let mut shown = String::new();
-                    // Writing to a `String` cannot fail.
-                    let _ = show::code_point(&mut shown, low);
+                    let mut shown = show::piece(low.encode_utf8(&mut [0; 4]));
                     shown.push('-');
-                    let _ = show::code_point(&mut shown, high);
+                    shown.push_str(&show::piece(high.encode_utf8(&mut [0; 4])));
                     return Err(self.fail(
                         Reason::RangeOutOfOrder,
                         format!("character range '{shown}' is out of order"),
@@ -566,5 +559,21 @@ const fn single_escape(c: char) -> Option<char> {
         'r' => Some('\r'),
         't' => Some('\t'),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Reader;
+
+    /// A character a refusal names is written as every message writes it, though only printable
+    /// ASCII reaches it today.
+    #[test]
+    fn a_character_a_description_names_is_escaped_as_a_message_escapes() {
+        assert_eq!(Reader::quoted('*'), "'*'");
+        assert_eq!(Reader::quoted('\\'), "'\\'");
+        assert_eq!(Reader::quoted('"'), "'\\u0022'");
+        assert_eq!(Reader::quoted('\u{0}'), "'\\u0000'");
+        assert_eq!(Reader::quoted('\u{E0020}'), "'\\u{E0020}'");
     }
 }

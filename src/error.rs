@@ -57,8 +57,9 @@ pub enum Reason {
 
 /// A pattern that is no I-Regexp, or is one that this library does not compile.
 ///
-/// It holds the pattern, so that a caller can show it, and its message is safe to log: it shows
-/// no control character and no bidirectional control raw.
+/// It holds the pattern, so that a caller can show it, and its message is safe to log: it quotes
+/// 40 code points of the pattern at most, and escapes every control character and invisible
+/// character, as ltr8-unicode-units writes them.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SyntaxError {
     reason: Reason,
@@ -106,7 +107,7 @@ impl SyntaxError {
     }
 
     /// The message, as every port of the project writes it: the description, the position and the
-    /// pattern as shown. It is what `to_string` gives.
+    /// pattern quoted. It is what `to_string` gives.
     #[must_use]
     pub fn message(&self) -> String {
         alloc::string::ToString::to_string(self)
@@ -117,11 +118,11 @@ impl fmt::Display for SyntaxError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "{} (at position {} in \"",
-            self.description, self.position
-        )?;
-        show::excerpt(f, &self.pattern, Some(self.position))?;
-        f.write_str("\")")
+            "{} (at position {} in {})",
+            self.description,
+            self.position,
+            show::quotation(&self.pattern, Some(self.position))
+        )
     }
 }
 
@@ -164,7 +165,7 @@ impl ConstraintError {
         self.constraint
     }
 
-    /// The limit of that option, in bytes of UTF-8: what was set, or its default.
+    /// The limit of that option, in code points: what was set, or its default.
     #[must_use]
     pub const fn limit(&self) -> usize {
         self.limit
@@ -178,12 +179,12 @@ impl ConstraintError {
         let _ = match self.constraint {
             Constraint::MinLength => write!(
                 text,
-                "pattern is shorter than the minimum length of {} in UTF-8 bytes",
+                "pattern is shorter than the minimum length of {} in code points",
                 self.limit
             ),
             Constraint::MaxLength => write!(
                 text,
-                "pattern is longer than the maximum length of {} in UTF-8 bytes",
+                "pattern is longer than the maximum length of {} in code points",
                 self.limit
             ),
         };
@@ -196,8 +197,8 @@ impl ConstraintError {
         &self.pattern
     }
 
-    /// The message, as every port of the project writes it: the description and the pattern as
-    /// shown. It is what `to_string` gives.
+    /// The message, as every port of the project writes it: the description and the pattern
+    /// quoted. It is what `to_string` gives.
     #[must_use]
     pub fn message(&self) -> String {
         alloc::string::ToString::to_string(self)
@@ -206,9 +207,12 @@ impl ConstraintError {
 
 impl fmt::Display for ConstraintError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} (in \"", self.description())?;
-        show::excerpt(f, &self.pattern, None)?;
-        f.write_str("\")")
+        write!(
+            f,
+            "{} (in {})",
+            self.description(),
+            show::quotation(&self.pattern, None)
+        )
     }
 }
 

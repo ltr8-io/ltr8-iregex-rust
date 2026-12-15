@@ -164,11 +164,11 @@ fn a_length_is_judged_first_and_is_no_syntax_error() {
     assert_eq!(short.limit(), 2);
     assert_eq!(
         short.description(),
-        "pattern is shorter than the minimum length of 2 in UTF-8 bytes"
+        "pattern is shorter than the minimum length of 2 in code points"
     );
     assert_eq!(
         short.to_string(),
-        "pattern is shorter than the minimum length of 2 in UTF-8 bytes (in \")\")"
+        "pattern is shorter than the minimum length of 2 in code points (in \")\")"
     );
     assert_eq!(short.pattern(), ")");
     let long = ")".repeat(1025);
@@ -182,9 +182,9 @@ fn a_length_is_judged_first_and_is_no_syntax_error() {
     assert!(long.to_string().ends_with("...\")"));
     // At the limit it is read.
     assert!(IRegex::parse(&"a".repeat(1024)).is_ok());
-    // In bytes of UTF-8, and not in characters.
-    assert!(IRegex::parse(&"\u{1F600}".repeat(256)).is_ok());
-    assert!(IRegex::parse(&format!("{}a", "\u{1F600}".repeat(256))).is_err());
+    // In code points, and not in bytes of UTF-8: 1,024 of four bytes each are read.
+    assert!(IRegex::parse(&"\u{1F600}".repeat(1024)).is_ok());
+    assert!(IRegex::parse(&format!("{}a", "\u{1F600}".repeat(1024))).is_err());
     let raised = IRegexParser::builder()
         .max_length(8192)
         .build()
@@ -542,4 +542,41 @@ fn a_parser_makes_patterns_that_are_equal_whatever_lengths_it_had() {
     let mut set = HashSet::new();
     set.insert(regex.clone());
     assert!(set.contains(&IRegex::parse("a+").expect("a pattern")));
+}
+
+/// The library depends on ltr8-unicode-units and on nothing else, and that depends on nothing. The
+/// dependency is a commit of its repository until it is released.
+#[test]
+fn the_library_depends_on_ltr8_unicode_units_alone() {
+    let manifest = include_str!("../Cargo.toml");
+    assert!(!manifest.contains("[build-dependencies"));
+    let section = manifest
+        .split("[dependencies]")
+        .nth(1)
+        .and_then(|rest| rest.split("\n[").next())
+        .expect("a dependencies section");
+    let lines: Vec<&str> = section
+        .lines()
+        .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
+        .collect();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with("ltr8-unicode-units = "), "{lines:?}");
+    assert!(lines[0].contains("rev = \""), "{lines:?}");
+    // The lock lists the dev-dependency that reads the suite too.
+    let lock = include_str!("../Cargo.lock");
+    let block = |name: &str| -> String {
+        let first = lock
+            .find(&format!("name = \"{name}\"\n"))
+            .expect("a package");
+        let block = &lock[first..];
+        block[..block.find("\n\n").unwrap_or(block.len())].to_owned()
+    };
+    let ours = block("ltr8-iregex");
+    assert!(ours.contains(" \"ltr8-unicode-units\",\n"), "{ours}");
+    assert!(ours.contains(" \"serde_json\",\n"), "{ours}");
+    assert_eq!(ours.matches("\n \"").count(), 2, "{ours}");
+    assert!(
+        !block("ltr8-unicode-units").contains("dependencies"),
+        "ltr8-unicode-units brings nothing"
+    );
 }
