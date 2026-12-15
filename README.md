@@ -27,7 +27,8 @@ Nothing is released yet.
 
 - Rust 1.85 or later, edition 2024.
 - One dependency, [ltr8-unicode-units](https://crates.io/crates/ltr8-unicode-units) 1.0, which
-  counts a pattern's code points. The library is `#![no_std]` and needs `alloc`.
+  counts a pattern's code points. The library is `#![no_std]` and needs `alloc`, as ltr8-unicode-units does too, so a program that uses
+  it has a global allocator.
 - No unsafe code: `Cargo.toml` forbids it.
 
 ## A first look
