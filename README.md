@@ -124,6 +124,8 @@ assert_eq!(too_long.unwrap_err(), BuildError::MaxLengthAboveUpperBound);
 - **A pattern of a refused length is not malformed**, so its refusal is another error:
   `ConstraintError` names the option that refused it, `MinLength` or `MaxLength`, and has no
   position.
+- A minor version may add a reason or a constraint; a caller that matches every one keeps a default
+  arm.
 - **The length is judged first**, then the grammar, and then the limit of 200,000 instructions that
   the pattern expands to, which no option raises.
 - **A pattern past 8,192 is not read by this library**, and no value lifts the limit. It takes a
