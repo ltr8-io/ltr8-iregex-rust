@@ -100,17 +100,13 @@ fn bytes_that_are_no_utf8_match_nothing() {
 }
 
 #[test]
-fn a_syntax_error_says_what_where_and_of_which_pattern() {
+fn a_syntax_error_says_what_and_where_and_holds_nothing_of_the_pattern() {
     let error = syntax("\u{e9}\\d");
     assert_eq!(error.reason(), Reason::InvalidEscape);
-    assert_eq!(error.description(), "'\\d' is not a valid I-Regexp escape");
+    assert_eq!(error.description(), "invalid I-Regexp escape");
     // A position is a code point's index and no byte offset: the `\` is at byte 2.
     assert_eq!(error.position(), 1);
-    assert_eq!(error.pattern(), "\u{e9}\\d");
-    assert_eq!(
-        error.to_string(),
-        "'\\d' is not a valid I-Regexp escape (at position 1 in \"\u{e9}\\d\")"
-    );
+    assert_eq!(error.to_string(), "invalid I-Regexp escape (at position 1)");
     assert_eq!(error.message(), error.to_string());
     let wrapped = IRegex::parse("\u{e9}\\d").expect_err("refused");
     assert_eq!(wrapped.to_string(), error.to_string());
@@ -164,13 +160,12 @@ fn a_length_is_judged_first_and_is_no_syntax_error() {
     assert_eq!(short.limit(), 2);
     assert_eq!(
         short.description(),
-        "pattern is shorter than the minimum length of 2 in UTF-8 bytes"
+        "pattern is shorter than the minimum length of 2 in code points"
     );
     assert_eq!(
         short.to_string(),
-        "pattern is shorter than the minimum length of 2 in UTF-8 bytes (in \")\")"
+        "pattern is shorter than the minimum length of 2 in code points"
     );
-    assert_eq!(short.pattern(), ")");
     let long = ")".repeat(1025);
     let Err(IRegexError::Constraint(long)) = IRegex::parse(&long) else {
         panic!("not refused")
@@ -179,12 +174,15 @@ fn a_length_is_judged_first_and_is_no_syntax_error() {
         (long.constraint(), long.limit()),
         (Constraint::MaxLength, 1024)
     );
-    assert!(long.to_string().ends_with("...\")"));
+    assert_eq!(
+        long.to_string(),
+        "pattern is longer than the maximum length of 1024 in code points"
+    );
     // At the limit it is read.
     assert!(IRegex::parse(&"a".repeat(1024)).is_ok());
-    // In bytes of UTF-8, and not in characters.
-    assert!(IRegex::parse(&"\u{1F600}".repeat(256)).is_ok());
-    assert!(IRegex::parse(&format!("{}a", "\u{1F600}".repeat(256))).is_err());
+    // In code points, and not in bytes of UTF-8: 1,024 of four bytes each are read.
+    assert!(IRegex::parse(&"\u{1F600}".repeat(1024)).is_ok());
+    assert!(IRegex::parse(&format!("{}a", "\u{1F600}".repeat(1024))).is_err());
     let raised = IRegexParser::builder()
         .max_length(8192)
         .build()
@@ -542,4 +540,51 @@ fn a_parser_makes_patterns_that_are_equal_whatever_lengths_it_had() {
     let mut set = HashSet::new();
     set.insert(regex.clone());
     assert!(set.contains(&IRegex::parse("a+").expect("a pattern")));
+}
+
+/// The library depends on ltr8-unicode-units and on nothing else, and that depends on nothing. The
+/// dependency is the released crate, from crates.io.
+#[test]
+fn the_library_depends_on_ltr8_unicode_units_alone() {
+    let manifest = include_str!("../Cargo.toml");
+    // Every table whose header holds `dependencies` is refused but the two this crate has, so a
+    // target's table or `[dependencies.name]` does not pass.
+    let headers: Vec<&str> = manifest
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with('[') && line.contains("dependencies"))
+        .collect();
+    assert_eq!(headers, ["[dependencies]", "[dev-dependencies]"]);
+    let section = manifest
+        .split("[dependencies]")
+        .nth(1)
+        .and_then(|rest| rest.split("\n[").next())
+        .expect("a dependencies section");
+    let lines: Vec<&str> = section
+        .lines()
+        .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
+        .collect();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with("ltr8-unicode-units = "), "{lines:?}");
+    assert_eq!(lines[0], "ltr8-unicode-units = \"1.0\"");
+    // The lock's blocks are compared whole. It lists the dev-dependency that reads the suite too.
+    let lock = include_str!("../Cargo.lock");
+    let block = |name: &str| -> &str {
+        let first = lock
+            .find(&format!("name = \"{name}\"\n"))
+            .expect("a package");
+        let block = &lock[first..];
+        &block[..block.find("\n\n").unwrap_or(block.len())]
+    };
+    assert_eq!(
+        block("ltr8-iregex"),
+        "name = \"ltr8-iregex\"\nversion = \"0.0.0\"\ndependencies = [\n \"ltr8-unicode-units\",\n \"serde_json\",\n]"
+    );
+    let units = block("ltr8-unicode-units");
+    assert!(units.contains("\nversion = \"1.0."), "{units}");
+    assert!(
+        units.contains("\nsource = \"registry+https://github.com/rust-lang/crates.io-index\""),
+        "{units}"
+    );
+    assert!(!units.contains("dependencies"), "{units}");
 }

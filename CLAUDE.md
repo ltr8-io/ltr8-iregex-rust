@@ -2,8 +2,9 @@
 
 A Rust library, `ltr8-iregex`: `src/parse.rs` reads a pattern into a tree (`src/tree.rs`),
 `src/compile.rs` compiles the tree to instructions, and `src/matcher.rs` matches whole strings
-against them without backtracking. It depends on nothing. Never delegate to the `regex` crate or any
-other engine, not even for a helper scan or to parse: they are laxer than I-Regexp.
+against them without backtracking. Its one dependency is ltr8-unicode-units, which counts a pattern's
+code points. Never delegate to the `regex` crate or any other engine, not even for a helper
+scan or to parse: they are laxer than I-Regexp.
 
 `README.md` is the account a consumer reads. Outstanding work is the hub's issues, and this
 repository keeps no list of its own.
@@ -36,13 +37,26 @@ Of the project's rules, four bear on every change here:
 - **The version is the project's.** The same number means the same behaviour in every port.
   `Cargo.toml` holds `0.0.0` and `publish = false` until the owner agrees one, and nothing is
   published, tagged or put in a changelog heading before then.
-- **The library has no runtime dependency**, and a library of the ltr8 family may depend on another
-  of it alone.
+- **The library's runtime dependencies are of the ltr8 family alone.** It has one,
+  ltr8-unicode-units 1.0, from crates.io.
 
 The library was written to RFC 9485 and to the hub's `conformance/cases/README.md`, which is the
 contract, at the hub commit in `SUITE_PIN`. It was not written from another port's code. It follows
 the layout of [ltr8-number-rust](https://github.com/ltr8-io/ltr8-number-rust), the first Rust port.
 That is its history; what it answers is held to the RFC and the suite.
+
+## ltr8-unicode-units
+
+A pattern's length in code points is ltr8-unicode-units' (ltr8-io/ltr8-unicode-units-rust), and this
+library holds no copy of it: `is_longer_than_code_points` and `is_shorter_than_code_points` judge
+the length. A `&str` is a text, so no octet that is no UTF-8 reaches the length. Where the host
+answers exactly, the library does not go round it: `chars()` steps the matcher. The units library
+does no quoting here, since a refusal holds nothing of the pattern.
+
+`Cargo.toml` names the dependency as `ltr8-unicode-units = "1.0"`, the released crate, and
+`Cargo.lock` holds its version from the registry. A move to another major version is a change of
+its own, with the tests run at the new version. The hub's differential harness builds the crate
+the port names (`rust_units` in the hub's `conformance/differential/run.py`).
 
 ## Build
 
@@ -98,7 +112,8 @@ what a release of a Rust port needs.
 
 ## Conventions
 
-- No runtime dependency. Dev-dependencies are few: `serde_json` reads the suite.
+- One runtime dependency, ltr8-unicode-units. Dev-dependencies are few: `serde_json` reads the
+  suite.
 - No unsafe code, which `Cargo.toml` forbids for the tests too, so no test counts allocations. No
   use of the standard library in `src/`, but in `#[cfg(test)]`.
 - **A comment says why, never what.** Present tense, current contract: no dates, no "used to", no
@@ -116,7 +131,7 @@ what a release of a Rust port needs.
 
 Each is easy to break silently; the test that holds it is named.
 
-- **Every case of the hub's suite that a `&str` can hold runs and passes**: 13,198 of 16,515, and
+- **Every case of the hub's suite that a `&str` can hold runs and passes**: 13,292 of 16,609, and
   the 3,317 whose pattern or input is an array of code points are skipped, which the contract allows
   for a string type that holds no lone surrogate. Both counts are asserted by family, so a change of
   the pin shows what it brings. Five of the cases run give an option below zero, which no `usize`
@@ -126,11 +141,20 @@ Each is easy to break silently; the test that holds it is named.
   (`a_suite_that_breaks_the_contract_is_a_fault`, `a_planted_wrong_answer_fails`).
 - **The ports give the same reason and index for the same text.** The position is an index in code
   points, and no byte offset. The description and the message are the contract's text, built in
-  `src/parse.rs`, `src/compile.rs` and `src/error.rs`, and `src/show.rs` writes what a message
-  quotes (`tests/conformance`, `tests/surface.rs`).
-- **The length is judged first, in UTF-8 bytes, `pattern.len()`**, then the grammar, then the
-  expansion limit. A pattern of a refused length is refused for that whatever it holds
-  (`a_length_is_judged_first_and_is_no_syntax_error`, the suite's `lengths` family).
+  `src/parse.rs`, `src/compile.rs` and `src/error.rs` (`tests/conformance`, `tests/surface.rs`).
+- **A refusal holds nothing of the pattern.** A message is the description and the position, a
+  length's the description alone, and no field of `SyntaxError` or `ConstraintError` holds a
+  character of the pattern. A description is `&'static str` from the contract's set, so it can hold
+  none (`tests/refusal.rs` reaches each `Reason` with characters planted in the pattern, and checks
+  the message and `Debug`).
+- **The length is judged first, in code points, by units' `is_longer_than_code_points` and
+  `is_shorter_than_code_points`**, then the grammar, then the expansion limit. A pattern of a
+  refused length is refused for that whatever it holds. That a text of at most the limit's octets,
+  or of more than four times them, is judged unread is units' promise, and no test here holds it.
+  The tests here hold the answers at each band (`tests/length.rs`;
+  `a_length_is_judged_first_and_is_no_syntax_error`, the suite's `lengths` family).
+- **The only dependency is ltr8-unicode-units**, which brings nothing
+  (`the_library_depends_on_ltr8_unicode_units_alone`).
 - **The expansion is counted as the matcher's program is built, and the refusal is at the
   instruction that passes 200,000**, its position that of the atom, the `|` or the quantifier it
   belongs to. `sizes` and `emit` in `src/compile.rs` count alike (the suite's `limits` family; the

@@ -9,11 +9,12 @@ use crate::compile::{self, Program};
 use crate::error::{BuildError, Constraint, ConstraintError, IRegexError};
 use crate::matcher::{self, Cost};
 use crate::parse;
+use ltr8_unicode_units::{is_longer_than_code_points, is_shorter_than_code_points};
 
 /// The greatest length a pattern may be set to.
 const UPPER_BOUND: usize = 8192;
 
-/// The greatest length of a pattern, in UTF-8 bytes, where none is set.
+/// The greatest length of a pattern, in code points, where none is set.
 const DEFAULT_MAX_LENGTH: usize = 1024;
 
 /// A pattern that is an I-Regexp, ready to match.
@@ -30,13 +31,13 @@ pub struct IRegex {
 }
 
 impl IRegex {
-    /// Reads a pattern of at most 1,024 bytes of UTF-8, with the library's own general categories.
+    /// Reads a pattern of at most 1,024 code points, with the library's own general categories.
     ///
     /// # Errors
     ///
     /// [`IRegexError::Syntax`] where the pattern is no I-Regexp, or expands to more than 200,000
     /// instructions, or nests groups more than 1,000 deep. [`IRegexError::Constraint`] where it is
-    /// longer than 1,024 bytes. Use an [`IRegexParser`] for a longer pattern, up to 8,192.
+    /// longer than 1,024 code points. Use an [`IRegexParser`] for a longer pattern, up to 8,192.
     pub fn parse(pattern: &str) -> Result<Self, IRegexError> {
         IRegexParser::default().parse(pattern)
     }
@@ -195,7 +196,7 @@ pub struct IRegexParser {
 }
 
 impl IRegexParser {
-    /// Starts the options of a parser: no least length, a greatest of 1,024 bytes of UTF-8, and the
+    /// Starts the options of a parser: no least length, a greatest of 1,024 code points, and the
     /// library's own general categories.
     pub const fn builder() -> IRegexParserBuilder {
         IRegexParserBuilder {
@@ -207,7 +208,7 @@ impl IRegexParser {
 
     /// Reads a pattern.
     ///
-    /// The length is judged first, in bytes of UTF-8, before any of the pattern is read, so that
+    /// The length is judged first, in code points, before any of the pattern is read, so that
     /// a pattern of a refused length is refused for that whatever it holds. Then the grammar is
     /// judged, from the left, and last the limit of 200,000 instructions that the pattern expands
     /// to.
@@ -218,19 +219,14 @@ impl IRegexParser {
     /// than the greatest. [`IRegexError::Syntax`] where it is no I-Regexp, or expands to more than
     /// 200,000 instructions, or nests groups more than 1,000 deep.
     pub fn parse(&self, pattern: &str) -> Result<IRegex, IRegexError> {
-        let length = pattern.len();
-        if length < self.min_length {
-            return Err(
-                ConstraintError::new(Constraint::MinLength, self.min_length, pattern).into(),
-            );
+        if is_shorter_than_code_points(pattern, self.min_length) {
+            return Err(ConstraintError::new(Constraint::MinLength, self.min_length).into());
         }
-        if length > self.max_length {
-            return Err(
-                ConstraintError::new(Constraint::MaxLength, self.max_length, pattern).into(),
-            );
+        if is_longer_than_code_points(pattern, self.max_length) {
+            return Err(ConstraintError::new(Constraint::MaxLength, self.max_length).into());
         }
         let parsed = parse::parse(pattern)?;
-        let program = compile::compile(parsed, pattern)?;
+        let program = compile::compile(parsed)?;
         Ok(IRegex {
             pattern: String::from(pattern),
             program: Arc::new(program),
@@ -240,8 +236,8 @@ impl IRegexParser {
 }
 
 impl Default for IRegexParser {
-    /// A parser of the defaults: patterns of at most 1,024 bytes, and the library's own general
-    /// categories.
+    /// A parser of the defaults: patterns of at most 1,024 code points, and the library's own
+    /// general categories.
     fn default() -> Self {
         Self {
             min_length: 0,
@@ -281,15 +277,15 @@ impl fmt::Debug for IRegexParserBuilder {
 }
 
 impl IRegexParserBuilder {
-    /// The least length of a pattern, in bytes of UTF-8: 0 by default, which is every length.
-    pub const fn min_length(mut self, bytes: usize) -> Self {
-        self.min_length = bytes;
+    /// The least length of a pattern, in code points: 0 by default, which is every length.
+    pub const fn min_length(mut self, code_points: usize) -> Self {
+        self.min_length = code_points;
         self
     }
 
-    /// The greatest length of a pattern, in bytes of UTF-8: 1,024 by default, and from 1 to 8,192.
-    pub const fn max_length(mut self, bytes: usize) -> Self {
-        self.max_length = bytes;
+    /// The greatest length of a pattern, in code points: 1,024 by default, and from 1 to 8,192.
+    pub const fn max_length(mut self, code_points: usize) -> Self {
+        self.max_length = code_points;
         self
     }
 

@@ -91,7 +91,7 @@ fn repeat_size(body: u64, min: u64, max: Option<u64>) -> u64 {
 }
 
 /// Compiles a pattern that was read.
-pub(crate) fn compile(parsed: Parsed, pattern: &str) -> Result<Program, SyntaxError> {
+pub(crate) fn compile(parsed: Parsed) -> Result<Program, SyntaxError> {
     let Parsed { tree, root, sets } = parsed;
     let sizes = sizes(&tree);
     let total = sizes[root as usize];
@@ -99,9 +99,8 @@ pub(crate) fn compile(parsed: Parsed, pattern: &str) -> Result<Program, SyntaxEr
         let position = crossing(&tree, &sizes, root);
         return Err(SyntaxError::new(
             Reason::TooManyStates,
-            "pattern expands to too many states to compile".into(),
+            "pattern expands to too many states to compile",
             position,
-            pattern,
         ));
     }
     let insts = emit(&tree, &sizes, root, total);

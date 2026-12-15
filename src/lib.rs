@@ -32,7 +32,6 @@ mod matcher;
 mod parse;
 mod regex;
 mod set;
-mod show;
 mod table;
 mod tree;
 
