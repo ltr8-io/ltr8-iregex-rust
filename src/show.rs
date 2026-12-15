@@ -4,7 +4,7 @@
 
 use alloc::string::String;
 
-use ltr8_unicode_units::{code_point_length, escape, quote, utf8_index};
+use ltr8_unicode_units::{escape, quote, utf8_index};
 
 /// The most code points of a pattern that a message quotes.
 const WINDOW: usize = 40;
@@ -45,7 +45,7 @@ pub(crate) fn quotation(pattern: &str, position: Option<usize>) -> String {
     let start = position.map_or(0, |position| {
         position
             .saturating_sub(WINDOW / 2)
-            .min(code_point_length(pattern).saturating_sub(WINDOW))
+            .min(pattern.chars().count().saturating_sub(WINDOW))
     });
     // A start is within the pattern, by the minimum above, so the index is never out of range.
     let at = utf8_index(pattern, start).unwrap_or(pattern.len());

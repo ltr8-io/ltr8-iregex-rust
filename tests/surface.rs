@@ -549,7 +549,14 @@ fn a_parser_makes_patterns_that_are_equal_whatever_lengths_it_had() {
 #[test]
 fn the_library_depends_on_ltr8_unicode_units_alone() {
     let manifest = include_str!("../Cargo.toml");
-    assert!(!manifest.contains("[build-dependencies"));
+    // Every table whose header holds `dependencies` is refused but the two this crate has, so a
+    // target's table or `[dependencies.name]` does not pass.
+    let headers: Vec<&str> = manifest
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with('[') && line.contains("dependencies"))
+        .collect();
+    assert_eq!(headers, ["[dependencies]", "[dev-dependencies]"]);
     let section = manifest
         .split("[dependencies]")
         .nth(1)
@@ -562,21 +569,24 @@ fn the_library_depends_on_ltr8_unicode_units_alone() {
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].starts_with("ltr8-unicode-units = "), "{lines:?}");
     assert!(lines[0].contains("rev = \""), "{lines:?}");
-    // The lock lists the dev-dependency that reads the suite too.
+    // The lock's blocks are compared whole. It lists the dev-dependency that reads the suite too.
     let lock = include_str!("../Cargo.lock");
-    let block = |name: &str| -> String {
+    let block = |name: &str| -> &str {
         let first = lock
             .find(&format!("name = \"{name}\"\n"))
             .expect("a package");
         let block = &lock[first..];
-        block[..block.find("\n\n").unwrap_or(block.len())].to_owned()
+        &block[..block.find("\n\n").unwrap_or(block.len())]
     };
-    let ours = block("ltr8-iregex");
-    assert!(ours.contains(" \"ltr8-unicode-units\",\n"), "{ours}");
-    assert!(ours.contains(" \"serde_json\",\n"), "{ours}");
-    assert_eq!(ours.matches("\n \"").count(), 2, "{ours}");
-    assert!(
-        !block("ltr8-unicode-units").contains("dependencies"),
-        "ltr8-unicode-units brings nothing"
+    assert_eq!(
+        block("ltr8-iregex"),
+        "name = \"ltr8-iregex\"\nversion = \"0.0.0\"\ndependencies = [\n \"ltr8-unicode-units\",\n \"serde_json\",\n]"
+    );
+    let rev = "a132912bf7c46d9ff61319ceff19b33a3cdaebc0";
+    assert_eq!(
+        block("ltr8-unicode-units").trim_end(),
+        format!(
+            "name = \"ltr8-unicode-units\"\nversion = \"0.0.0\"\nsource = \"git+https://github.com/ltr8-io/ltr8-unicode-units-rust?rev={rev}#{rev}\""
+        )
     );
 }

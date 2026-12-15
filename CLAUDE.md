@@ -3,7 +3,8 @@
 A Rust library, `ltr8-iregex`: `src/parse.rs` reads a pattern into a tree (`src/tree.rs`),
 `src/compile.rs` compiles the tree to instructions, and `src/matcher.rs` matches whole strings
 against them without backtracking. Its one dependency is ltr8-unicode-units, which counts a pattern
-and quotes it. Never delegate to the `regex` crate or any other engine, not even for a helper scan or to parse: they are laxer than I-Regexp.
+and quotes it. Never delegate to the `regex` crate or any other engine, not even for a helper
+scan or to parse: they are laxer than I-Regexp.
 
 `README.md` is the account a consumer reads. Outstanding work is the hub's issues, and this
 repository keeps no list of its own.
@@ -49,17 +50,18 @@ That is its history; what it answers is held to the RFC and the suite.
 A pattern's length in code points, and the quotation of a refused pattern, are ltr8-unicode-units'
 (ltr8-io/ltr8-unicode-units-rust), and this library holds no copy of either:
 `is_longer_than_code_points` and `is_shorter_than_code_points` judge the length,
-`code_point_length` and `utf8_index` place the window, and `escape` and `quote` write the escapes.
+`utf8_index` places the window, and `escape` and `quote` write the escapes.
 `src/show.rs` holds the one rule that is iregex's own, which the hub's contract states: a backslash
 is written as itself, and as `\u005C` only where a `u` follows. A `&str` is a text, so no octet that
 is no UTF-8 reaches the length. Where the host answers exactly, the library does not go round it:
-`chars()` steps the matcher.
+`chars()` steps the matcher and counts a `str` for the window.
 
 `Cargo.toml` names the dependency by `git` and `rev`, as ltr8-internet-rust names
 ltr8-unicode-identifier-rust. **The `rev` moves to the released version before this port is
 released**, and `Cargo.lock` moves with it. Moving it is a change of its own, with the tests run at
-the new commit. The hub's differential harness compiles this port with `rustc` alone, which a
-dependency does not serve: see the hub's `conformance/differential/run.py`, `rust_binary`.
+the new commit. The hub's differential harness reads the `rev` from `Cargo.toml` and builds
+that commit of units itself (`rust_units` in the hub's `conformance/differential/run.py`), so the
+`rev` is the one place the commit is named.
 
 ## Build
 
@@ -154,10 +156,10 @@ Each is easy to break silently; the test that holds it is named.
   100 code points at every position, with code points of every width; `show.rs`'s tests).
 - **The length is judged first, in code points, by units' `is_longer_than_code_points` and
   `is_shorter_than_code_points`**, then the grammar, then the expansion limit. A pattern of a
-  refused length is refused for that whatever it holds. A text of at most the limit's octets, or of
-  more than four times them, is judged unread, and one between by its code points, up to the limit
-  (`tests/length.rs`; `a_length_is_judged_first_and_is_no_syntax_error`, the suite's `lengths`
-  family).
+  refused length is refused for that whatever it holds. That a text of at most the limit's octets,
+  or of more than four times them, is judged unread is units' promise, and no test here holds it.
+  The tests here hold the answers at each band (`tests/length.rs`;
+  `a_length_is_judged_first_and_is_no_syntax_error`, the suite's `lengths` family).
 - **The only dependency is ltr8-unicode-units**, which brings nothing
   (`the_library_depends_on_ltr8_unicode_units_alone`).
 - **The expansion is counted as the matcher's program is built, and the refusal is at the

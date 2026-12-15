@@ -137,12 +137,12 @@ assert_eq!(too_long.unwrap_err(), BuildError::MaxLengthAboveUpperBound);
   octets alone: a pattern of at most `max_length` octets is within it, and one of more than four
   times that is past it, and neither is read. Only a pattern between is counted, and no further than
   the limit. So it reads at most 4,096 octets by default and 32,768 at the upper bound. Measured on
-  one development machine in a release build, with the noise of a machine that is shared: a
-  pattern of 1,024 octets, 1,024 times `a`, takes under a nanosecond to judge, and one of 1,025
-  takes 1.2 microseconds; 1,024 times U+1F600, the dearest at the default, 4,096 octets, 3.3
-  microseconds; and 8,192 times U+1F600, the dearest at the upper bound, 32,768 octets, 17 to 20.
-  That is 0.5 to 1.3 nanoseconds an octet read, against the 12 to 25 an octet that reading a
-  pattern takes, so a parse of a pattern within the limit costs what it did. A pattern of more than
+  one development machine in a release build, on a quiet machine: a pattern of 1,024 octets,
+  1,024 times `a`, takes under a nanosecond to judge, and one of 1,025 takes 0.87 microseconds;
+  1,024 times U+1F600, 4,096 octets, 1.6; and 8,192 times U+1F600, the dearest at the upper bound,
+  32,768 octets, 11. U+20AC is as dear as U+1F600. Reading a pattern of `a` takes 12 to 25
+  nanoseconds an octet, and the check is a small part of it. A pattern of wide code points parses at
+  2 to 7 nanoseconds an octet, and there the check is 7% to 27% of the parse. A pattern of more than
   4,096 octets is refused at the default in about 80 nanoseconds, most of it the error's copy of
   the pattern.
 - An input to `matches` has no limit.
