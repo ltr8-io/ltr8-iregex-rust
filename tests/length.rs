@@ -3,7 +3,7 @@
 
 use ltr8_iregex::{Constraint, IRegex, IRegexError, IRegexParser};
 use ltr8_unicode_units::{
-    code_point_length, is_longer_than_code_points, is_shorter_than_code_points,
+    code_point_length, is_longer_than_code_points_bytes, is_shorter_than_code_points_bytes,
 };
 
 /// One code point of one, two, three and four octets of UTF-8.
@@ -109,15 +109,24 @@ fn octets_that_are_no_utf8_count_one_for_each_maximal_subpart_at_the_limits() {
             let text = unit.repeat(repeats);
             assert_eq!(code_point_length(&text), total, "{unit:?}");
             // Exactly `total` subparts are within a limit of `total`, and one more is past it.
-            assert!(!is_longer_than_code_points(&text, total), "{unit:?}");
-            assert!(is_longer_than_code_points(&text, total - 1), "{unit:?}");
-            assert!(!is_shorter_than_code_points(&text, total), "{unit:?}");
-            assert!(is_shorter_than_code_points(&text, total + 1), "{unit:?}");
+            assert!(!is_longer_than_code_points_bytes(&text, total), "{unit:?}");
+            assert!(
+                is_longer_than_code_points_bytes(&text, total - 1),
+                "{unit:?}"
+            );
+            assert!(!is_shorter_than_code_points_bytes(&text, total), "{unit:?}");
+            assert!(
+                is_shorter_than_code_points_bytes(&text, total + 1),
+                "{unit:?}"
+            );
             // A subpart is one before an `a` and before the start of another.
             let after = [&text[..], b"a"].concat();
             assert_eq!(code_point_length(&after), total + 1, "{unit:?}");
-            assert!(is_longer_than_code_points(&after, total), "{unit:?}");
-            assert!(!is_longer_than_code_points(&after, total + 1), "{unit:?}");
+            assert!(is_longer_than_code_points_bytes(&after, total), "{unit:?}");
+            assert!(
+                !is_longer_than_code_points_bytes(&after, total + 1),
+                "{unit:?}"
+            );
         }
     }
 }

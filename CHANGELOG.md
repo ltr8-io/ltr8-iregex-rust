@@ -18,11 +18,10 @@ What each version of `ltr8-iregex` changed. The versions are the project's, the 
   the figures are 1,024 by default, at most 8,192, and 0 at least. A pattern of 1,024 times U+1F600
   is within the default, as 1,024 times `a` is. A refusal for the length says "in code points"
   ([#31](https://github.com/ltr8-io/ltr8-iregex/issues/31)).
-- Added: **a refusal's message quotes the pattern as every ltr8 library quotes text it refused**,
-  by ltr8-unicode-units: at most 40 code points, the 40 around the position, with `"` and the
-  invisible characters escaped, as `\uXXXX`, or `\u{XXXXX}` beyond the Basic Multilingual Plane. A
-  backslash is written as itself but before a `u`, where it is `\u005C`, and a description quotes
-  the pattern's pieces alike ([#31](https://github.com/ltr8-io/ltr8-iregex/issues/31)).
-- Added: a dependency on ltr8-unicode-units, which counts a pattern's code points and quotes a
-  refused pattern. It is not yet released, so it is a git dependency at a commit
+- Added: **a refusal holds nothing of the pattern**, so that it is safe to log whatever the pattern
+  holds. A syntax error's message is its description and its position, as in
+  `invalid I-Regexp escape (at position 0)`, and a constraint error's is its description alone.
+  Neither error has a `pattern()`. A description names the kind of fault and no character. A caller
+  that shows the pattern with the refusal quotes it itself, with `ltr8_unicode_units::quote`
   ([#31](https://github.com/ltr8-io/ltr8-iregex/issues/31)).
+- Added: a dependency on ltr8-unicode-units 1.0, which counts a pattern's code points ([#31](https://github.com/ltr8-io/ltr8-iregex/issues/31)).

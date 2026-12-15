@@ -100,17 +100,13 @@ fn bytes_that_are_no_utf8_match_nothing() {
 }
 
 #[test]
-fn a_syntax_error_says_what_where_and_of_which_pattern() {
+fn a_syntax_error_says_what_and_where_and_holds_nothing_of_the_pattern() {
     let error = syntax("\u{e9}\\d");
     assert_eq!(error.reason(), Reason::InvalidEscape);
-    assert_eq!(error.description(), "'\\d' is not a valid I-Regexp escape");
+    assert_eq!(error.description(), "invalid I-Regexp escape");
     // A position is a code point's index and no byte offset: the `\` is at byte 2.
     assert_eq!(error.position(), 1);
-    assert_eq!(error.pattern(), "\u{e9}\\d");
-    assert_eq!(
-        error.to_string(),
-        "'\\d' is not a valid I-Regexp escape (at position 1 in \"\u{e9}\\d\")"
-    );
+    assert_eq!(error.to_string(), "invalid I-Regexp escape (at position 1)");
     assert_eq!(error.message(), error.to_string());
     let wrapped = IRegex::parse("\u{e9}\\d").expect_err("refused");
     assert_eq!(wrapped.to_string(), error.to_string());
@@ -168,9 +164,8 @@ fn a_length_is_judged_first_and_is_no_syntax_error() {
     );
     assert_eq!(
         short.to_string(),
-        "pattern is shorter than the minimum length of 2 in code points (in \")\")"
+        "pattern is shorter than the minimum length of 2 in code points"
     );
-    assert_eq!(short.pattern(), ")");
     let long = ")".repeat(1025);
     let Err(IRegexError::Constraint(long)) = IRegex::parse(&long) else {
         panic!("not refused")
@@ -179,7 +174,10 @@ fn a_length_is_judged_first_and_is_no_syntax_error() {
         (long.constraint(), long.limit()),
         (Constraint::MaxLength, 1024)
     );
-    assert!(long.to_string().ends_with("...\")"));
+    assert_eq!(
+        long.to_string(),
+        "pattern is longer than the maximum length of 1024 in code points"
+    );
     // At the limit it is read.
     assert!(IRegex::parse(&"a".repeat(1024)).is_ok());
     // In code points, and not in bytes of UTF-8: 1,024 of four bytes each are read.
@@ -545,7 +543,7 @@ fn a_parser_makes_patterns_that_are_equal_whatever_lengths_it_had() {
 }
 
 /// The library depends on ltr8-unicode-units and on nothing else, and that depends on nothing. The
-/// dependency is a commit of its repository until it is released.
+/// dependency is the released crate, from crates.io.
 #[test]
 fn the_library_depends_on_ltr8_unicode_units_alone() {
     let manifest = include_str!("../Cargo.toml");
@@ -568,7 +566,7 @@ fn the_library_depends_on_ltr8_unicode_units_alone() {
         .collect();
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].starts_with("ltr8-unicode-units = "), "{lines:?}");
-    assert!(lines[0].contains("rev = \""), "{lines:?}");
+    assert_eq!(lines[0], "ltr8-unicode-units = \"1.0\"");
     // The lock's blocks are compared whole. It lists the dev-dependency that reads the suite too.
     let lock = include_str!("../Cargo.lock");
     let block = |name: &str| -> &str {
@@ -582,11 +580,11 @@ fn the_library_depends_on_ltr8_unicode_units_alone() {
         block("ltr8-iregex"),
         "name = \"ltr8-iregex\"\nversion = \"0.0.0\"\ndependencies = [\n \"ltr8-unicode-units\",\n \"serde_json\",\n]"
     );
-    let rev = "a132912bf7c46d9ff61319ceff19b33a3cdaebc0";
-    assert_eq!(
-        block("ltr8-unicode-units").trim_end(),
-        format!(
-            "name = \"ltr8-unicode-units\"\nversion = \"0.0.0\"\nsource = \"git+https://github.com/ltr8-io/ltr8-unicode-units-rust?rev={rev}#{rev}\""
-        )
+    let units = block("ltr8-unicode-units");
+    assert!(units.contains("\nversion = \"1.0."), "{units}");
+    assert!(
+        units.contains("\nsource = \"registry+https://github.com/rust-lang/crates.io-index\""),
+        "{units}"
     );
+    assert!(!units.contains("dependencies"), "{units}");
 }

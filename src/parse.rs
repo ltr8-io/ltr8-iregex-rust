@@ -50,13 +50,11 @@
 //! nests deeply uses no more of the stack than one that does not. Nothing it refuses is read
 //! again: it stops at the first fault, from the left.
 
-use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::error::{Reason, SyntaxError};
 use crate::set::{CharSet, category_bits, complement};
-use crate::show;
 use crate::tree::{Kind, NONE, Tree};
 
 /// Groups may nest this deep, and no deeper.
@@ -94,8 +92,7 @@ impl Frame {
     }
 }
 
-struct Reader<'a> {
-    pattern: &'a str,
+struct Reader {
     chars: Vec<char>,
     at: usize,
     tree: Tree,
@@ -104,7 +101,6 @@ struct Reader<'a> {
 
 pub(crate) fn parse(pattern: &str) -> Result<Parsed, SyntaxError> {
     let mut reader = Reader {
-        pattern,
         chars: pattern.chars().collect(),
         at: 0,
         tree: Tree::default(),
@@ -120,7 +116,7 @@ pub(crate) fn parse(pattern: &str) -> Result<Parsed, SyntaxError> {
 
 type Fault<T> = Result<T, SyntaxError>;
 
-impl Reader<'_> {
+impl Reader {
     fn peek(&self) -> Option<char> {
         self.chars.get(self.at).copied()
     }
@@ -129,16 +125,9 @@ impl Reader<'_> {
         self.chars.get(self.at + offset).copied()
     }
 
-    fn fail(&self, reason: Reason, description: String, position: usize) -> SyntaxError {
-        SyntaxError::new(reason, description, position, self.pattern)
-    }
-
-    /// `'c'`, the code point written as a message writes it.
-    fn quoted(c: char) -> String {
-        let mut text = String::from("'");
-        text.push_str(&show::piece(c.encode_utf8(&mut [0; 4])));
-        text.push('\'');
-        text
+    /// A refusal: the kind of fault and where, and nothing of the pattern.
+    fn fail(&self, reason: Reason, description: &'static str, position: usize) -> SyntaxError {
+        SyntaxError::new(reason, description, position)
     }
 
     fn read(&mut self) -> Fault<u32> {
@@ -149,7 +138,11 @@ impl Reader<'_> {
             let Some(c) = self.peek() else {
                 if frames.len() > 1 {
                     let open = frames.last().map_or(0, |frame| frame.open);
-                    return Err(self.fail(Reason::UnclosedGroup, "expected ')'".into(), open));
+                    return Err(self.fail(
+                        Reason::UnclosedGroup,
+                        "expected a closing parenthesis",
+                        open,
+                    ));
                 }
                 break;
             };
@@ -164,7 +157,7 @@ impl Reader<'_> {
                     if frames.len() > MAX_DEPTH {
                         return Err(self.fail(
                             Reason::NestedTooDeeply,
-                            "groups are nested too deeply".into(),
+                            "groups are nested too deeply",
                             at,
                         ));
                     }
@@ -175,7 +168,7 @@ impl Reader<'_> {
                     if frames.len() == 1 {
                         return Err(self.fail(
                             Reason::UnmatchedCloseParenthesis,
-                            "unexpected ')'".into(),
+                            "unexpected closing parenthesis",
                             at,
                         ));
                     }
@@ -192,7 +185,7 @@ impl Reader<'_> {
                 '*' | '+' | '?' | '{' | '}' | ']' => {
                     return Err(self.fail(
                         Reason::AtomExpected,
-                        format!("unexpected {} where an atom was expected", Self::quoted(c)),
+                        "unexpected character where an atom was expected",
                         at,
                     ));
                 }
@@ -267,7 +260,7 @@ impl Reader<'_> {
                 if min > max {
                     return Err(self.fail(
                         Reason::QuantityOutOfOrder,
-                        format!("quantifier {{{min},{max}}} is out of order"),
+                        "quantifier bounds are out of order",
                         start,
                     ));
                 }
@@ -279,7 +272,7 @@ impl Reader<'_> {
         if self.peek() != Some('}') {
             return Err(self.fail(
                 Reason::QuantityCloseBraceExpected,
-                "expected '}'".into(),
+                "expected a closing brace",
                 start,
             ));
         }
@@ -290,7 +283,7 @@ impl Reader<'_> {
     fn expected_quantity(&self, start: usize) -> SyntaxError {
         self.fail(
             Reason::QuantityExpected,
-            "expected a decimal quantity".into(),
+            "expected a decimal quantity",
             start,
         )
     }
@@ -309,11 +302,7 @@ impl Reader<'_> {
             return Ok(None);
         }
         if value > MAX_QUANTITY {
-            return Err(self.fail(
-                Reason::QuantityTooLarge,
-                "quantifier is too large".into(),
-                start,
-            ));
+            return Err(self.fail(Reason::QuantityTooLarge, "quantifier is too large", start));
         }
         Ok(Some(value as u32))
     }
@@ -322,7 +311,11 @@ impl Reader<'_> {
     fn atom(&mut self) -> Fault<u32> {
         let at = self.at;
         let Some(c) = self.peek() else {
-            return Err(self.fail(Reason::AtomExpected, "expected an atom".into(), at));
+            return Err(self.fail(
+                Reason::AtomExpected,
+                "unexpected character where an atom was expected",
+                at,
+            ));
         };
         match c {
             '.' => {
@@ -348,7 +341,7 @@ impl Reader<'_> {
     fn escape(&mut self) -> Fault<u32> {
         let at = self.at;
         match self.peek_at(1) {
-            None => Err(self.fail(Reason::TrailingBackslash, "trailing '\\' escape".into(), at)),
+            None => Err(self.fail(Reason::TrailingBackslash, "trailing backslash", at)),
             Some('p' | 'P') => {
                 let (bits, negated) = self.category()?;
                 let bits = if negated { complement(bits) } else { bits };
@@ -359,19 +352,13 @@ impl Reader<'_> {
                     self.at += 2;
                     Ok(self.tree.add(Kind::Char(literal), at, NONE))
                 }
-                None => Err(self.invalid_escape(at, c)),
+                None => Err(self.invalid_escape(at)),
             },
         }
     }
 
-    fn invalid_escape(&self, at: usize, c: char) -> SyntaxError {
-        let mut escape = String::from("\\");
-        escape.push(c);
-        self.fail(
-            Reason::InvalidEscape,
-            format!("'{}' is not a valid I-Regexp escape", show::piece(&escape)),
-            at,
-        )
+    fn invalid_escape(&self, at: usize) -> SyntaxError {
+        self.fail(Reason::InvalidEscape, "invalid I-Regexp escape", at)
     }
 
     /// Reads `\p{..}` or `\P{..}` at the cursor, and gives its categories, and whether it is the
@@ -380,13 +367,17 @@ impl Reader<'_> {
         let at = self.at;
         let negated = self.peek_at(1) == Some('P');
         if self.peek_at(2) != Some('{') {
-            return Err(self.fail(Reason::CategoryOpenBraceExpected, "expected '{'".into(), at));
+            return Err(self.fail(
+                Reason::CategoryOpenBraceExpected,
+                "expected an opening brace",
+                at,
+            ));
         }
         let name_start = at + 3;
         let Some(close) = (name_start..self.chars.len()).find(|&i| self.chars[i] == '}') else {
             return Err(self.fail(
                 Reason::CategoryCloseBraceExpected,
-                "expected '}'".into(),
+                "expected a closing brace",
                 at,
             ));
         };
@@ -394,19 +385,11 @@ impl Reader<'_> {
         self.at = close + 1;
         match category_bits(&name) {
             Some(bits) => Ok((bits, negated)),
-            None => {
-                let mut shown: String = self.chars[name_start..close].iter().take(16).collect();
-                if close - name_start > 16 {
-                    shown.push_str("...");
-                }
-                let shown = show::piece(&shown);
-                let letter = if negated { 'P' } else { 'p' };
-                Err(self.fail(
-                    Reason::UnknownCategory,
-                    format!("'\\{letter}{{{shown}}}' is not a valid I-Regexp Unicode category"),
-                    at,
-                ))
-            }
+            None => Err(self.fail(
+                Reason::UnknownCategory,
+                "invalid I-Regexp Unicode category",
+                at,
+            )),
         }
     }
 
@@ -419,12 +402,12 @@ impl Reader<'_> {
             self.at += 1;
         }
         if self.peek() == Some(']') {
-            return Err(self.fail(Reason::EmptyClass, "empty character class".into(), start));
+            return Err(self.fail(Reason::EmptyClass, "empty character class", start));
         }
         let unterminated = |reader: &Self| {
             reader.fail(
                 Reason::UnterminatedClass,
-                "unterminated character class".into(),
+                "unterminated character class",
                 start,
             )
         };
@@ -447,7 +430,7 @@ impl Reader<'_> {
                         match self.peek_at(1) {
                             Some(']') => {}
                             None => return Err(unterminated(self)),
-                            Some(_) => return Err(self.class_character(at, '-')),
+                            Some(_) => return Err(self.class_character(at)),
                         }
                     }
                     self.at += 1;
@@ -455,7 +438,7 @@ impl Reader<'_> {
                     first = false;
                     continue;
                 }
-                '[' => return Err(self.class_character(at, '[')),
+                '[' => return Err(self.class_character(at)),
                 _ => {}
             }
             first = false;
@@ -479,12 +462,9 @@ impl Reader<'_> {
                 self.at += 1;
                 let high = self.class_range_end()?;
                 if low > high {
-                    let mut shown = show::piece(low.encode_utf8(&mut [0; 4]));
-                    shown.push('-');
-                    shown.push_str(&show::piece(high.encode_utf8(&mut [0; 4])));
                     return Err(self.fail(
                         Reason::RangeOutOfOrder,
-                        format!("character range '{shown}' is out of order"),
+                        "character range is out of order",
                         at,
                     ));
                 }
@@ -496,10 +476,10 @@ impl Reader<'_> {
         Ok(self.add_set(CharSet::new(ranges, categories, negated), start))
     }
 
-    fn class_character(&self, at: usize, c: char) -> SyntaxError {
+    fn class_character(&self, at: usize) -> SyntaxError {
         self.fail(
             Reason::ClassCharacter,
-            format!("{} is not valid inside a character class", Self::quoted(c)),
+            "invalid character inside a character class",
             at,
         )
     }
@@ -510,10 +490,10 @@ impl Reader<'_> {
         match self.peek() {
             None => Err(self.fail(
                 Reason::UnterminatedClass,
-                "unterminated character class".into(),
+                "unterminated character class",
                 at,
             )),
-            Some(c @ ('-' | '[')) => Err(self.class_character(at, c)),
+            Some('-' | '[') => Err(self.class_character(at)),
             Some(_) => self.class_character_or_escape(),
         }
     }
@@ -524,7 +504,7 @@ impl Reader<'_> {
         let Some(c) = self.peek() else {
             return Err(self.fail(
                 Reason::UnterminatedClass,
-                "unterminated character class".into(),
+                "unterminated character class",
                 at,
             ));
         };
@@ -535,7 +515,7 @@ impl Reader<'_> {
         match self.peek_at(1) {
             None => Err(self.fail(
                 Reason::TrailingBackslashInClass,
-                "trailing '\\' in character class".into(),
+                "trailing backslash in character class",
                 at,
             )),
             Some(escaped) => match single_escape(escaped) {
@@ -543,7 +523,7 @@ impl Reader<'_> {
                     self.at += 2;
                     Ok(literal)
                 }
-                None => Err(self.invalid_escape(at, escaped)),
+                None => Err(self.invalid_escape(at)),
             },
         }
     }
@@ -559,21 +539,5 @@ const fn single_escape(c: char) -> Option<char> {
         'r' => Some('\r'),
         't' => Some('\t'),
         _ => None,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Reader;
-
-    /// A character a refusal names is written as every message writes it, though only printable
-    /// ASCII reaches it today.
-    #[test]
-    fn a_character_a_description_names_is_escaped_as_a_message_escapes() {
-        assert_eq!(Reader::quoted('*'), "'*'");
-        assert_eq!(Reader::quoted('\\'), "'\\'");
-        assert_eq!(Reader::quoted('"'), "'\\u0022'");
-        assert_eq!(Reader::quoted('\u{0}'), "'\\u0000'");
-        assert_eq!(Reader::quoted('\u{E0020}'), "'\\u{E0020}'");
     }
 }

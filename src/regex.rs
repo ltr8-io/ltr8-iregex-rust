@@ -220,17 +220,13 @@ impl IRegexParser {
     /// 200,000 instructions, or nests groups more than 1,000 deep.
     pub fn parse(&self, pattern: &str) -> Result<IRegex, IRegexError> {
         if is_shorter_than_code_points(pattern, self.min_length) {
-            return Err(
-                ConstraintError::new(Constraint::MinLength, self.min_length, pattern).into(),
-            );
+            return Err(ConstraintError::new(Constraint::MinLength, self.min_length).into());
         }
         if is_longer_than_code_points(pattern, self.max_length) {
-            return Err(
-                ConstraintError::new(Constraint::MaxLength, self.max_length, pattern).into(),
-            );
+            return Err(ConstraintError::new(Constraint::MaxLength, self.max_length).into());
         }
         let parsed = parse::parse(pattern)?;
-        let program = compile::compile(parsed, pattern)?;
+        let program = compile::compile(parsed)?;
         Ok(IRegex {
             pattern: String::from(pattern),
             program: Arc::new(program),

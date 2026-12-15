@@ -2,14 +2,12 @@ use alloc::string::String;
 use core::error::Error;
 use core::fmt::{self, Write};
 
-use crate::show;
-
 /// The first fault of a pattern that is no I-Regexp, as a code the program can match on.
 ///
 /// A minor version may add a reason; a caller that matches every reason keeps a default arm.
 ///
-/// The [`description`](SyntaxError::description) says the same in words, and quotes the code points
-/// at fault.
+/// The [`description`](SyntaxError::description) says the same in words, and names no character of
+/// the pattern.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Reason {
@@ -57,24 +55,22 @@ pub enum Reason {
 
 /// A pattern that is no I-Regexp, or is one that this library does not compile.
 ///
-/// It holds the pattern, so that a caller can show it, and its message is safe to log: it quotes
-/// 40 code points of the pattern at most, and escapes every control character and invisible
-/// character, as ltr8-unicode-units writes them.
+/// It holds nothing of the pattern, in its message or in any field, so it is safe to log whatever
+/// the pattern holds. A caller that shows the pattern with the refusal quotes it itself, with
+/// `ltr8_unicode_units::quote`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SyntaxError {
     reason: Reason,
-    description: String,
+    description: &'static str,
     position: usize,
-    pattern: String,
 }
 
 impl SyntaxError {
-    pub(crate) fn new(reason: Reason, description: String, position: usize, pattern: &str) -> Self {
+    pub(crate) const fn new(reason: Reason, description: &'static str, position: usize) -> Self {
         Self {
             reason,
             description,
             position,
-            pattern: String::from(pattern),
         }
     }
 
@@ -86,8 +82,8 @@ impl SyntaxError {
 
     /// What is wrong, in words: the reason alone, as every port of the project says it.
     #[must_use]
-    pub fn description(&self) -> &str {
-        &self.description
+    pub const fn description(&self) -> &'static str {
+        self.description
     }
 
     /// Where, as an index in code points into the pattern, and no offset in bytes: `"é\\d"` is
@@ -100,14 +96,8 @@ impl SyntaxError {
         self.position
     }
 
-    /// The pattern refused, exactly as it was passed.
-    #[must_use]
-    pub fn pattern(&self) -> &str {
-        &self.pattern
-    }
-
-    /// The message, as every port of the project writes it: the description, the position and the
-    /// pattern quoted. It is what `to_string` gives.
+    /// The message, as every port of the project writes it: the description and the position, as in
+    /// `invalid I-Regexp escape (at position 0)`. It is what `to_string` gives.
     #[must_use]
     pub fn message(&self) -> String {
         alloc::string::ToString::to_string(self)
@@ -116,13 +106,7 @@ impl SyntaxError {
 
 impl fmt::Display for SyntaxError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{} (at position {} in {})",
-            self.description,
-            self.position,
-            show::quotation(&self.pattern, Some(self.position))
-        )
+        write!(f, "{} (at position {})", self.description, self.position)
     }
 }
 
@@ -142,21 +126,16 @@ pub enum Constraint {
 
 /// A pattern whose length the parser declines: it may be a fine I-Regexp, and none of it was read.
 ///
-/// It has no position, since no character is at fault.
+/// It has no position, since no character is at fault, and holds nothing of the pattern.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ConstraintError {
     constraint: Constraint,
     limit: usize,
-    pattern: String,
 }
 
 impl ConstraintError {
-    pub(crate) fn new(constraint: Constraint, limit: usize, pattern: &str) -> Self {
-        Self {
-            constraint,
-            limit,
-            pattern: String::from(pattern),
-        }
+    pub(crate) const fn new(constraint: Constraint, limit: usize) -> Self {
+        Self { constraint, limit }
     }
 
     /// The option that refused the pattern.
@@ -191,14 +170,8 @@ impl ConstraintError {
         text
     }
 
-    /// The pattern refused, exactly as it was passed.
-    #[must_use]
-    pub fn pattern(&self) -> &str {
-        &self.pattern
-    }
-
-    /// The message, as every port of the project writes it: the description and the pattern
-    /// quoted. It is what `to_string` gives.
+    /// The message, as every port of the project writes it: the description alone, which states
+    /// the limit. It is what `to_string` gives.
     #[must_use]
     pub fn message(&self) -> String {
         alloc::string::ToString::to_string(self)
@@ -207,12 +180,7 @@ impl ConstraintError {
 
 impl fmt::Display for ConstraintError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{} (in {})",
-            self.description(),
-            show::quotation(&self.pattern, None)
-        )
+        f.write_str(&self.description())
     }
 }
 

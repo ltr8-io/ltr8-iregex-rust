@@ -26,9 +26,8 @@ Nothing is released yet.
 ## Requirements
 
 - Rust 1.85 or later, edition 2024.
-- One dependency, [ltr8-unicode-units](https://github.com/ltr8-io/ltr8-unicode-units-rust), which
-  counts a pattern's code points and quotes a refused pattern. It is not yet released, so it is
-  taken from its repository at a commit. The library is `#![no_std]` and needs `alloc`.
+- One dependency, [ltr8-unicode-units](https://crates.io/crates/ltr8-unicode-units) 1.0, which
+  counts a pattern's code points. The library is `#![no_std]` and needs `alloc`.
 - No unsafe code: `Cargo.toml` forbids it.
 
 ## A first look
@@ -45,11 +44,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // A pattern outside I-Regexp is refused when it is parsed.
     let Err(IRegexError::Syntax(error)) = IRegex::parse(r"\d{4}") else { panic!("read") };
     assert_eq!(error.position(), 0);
-    assert_eq!(error.description(), r"'\d' is not a valid I-Regexp escape");
-    assert_eq!(
-        error.to_string(),
-        r#"'\d' is not a valid I-Regexp escape (at position 0 in "\d{4}")"#
-    );
+    assert_eq!(error.description(), "invalid I-Regexp escape");
+    assert_eq!(error.to_string(), "invalid I-Regexp escape (at position 0)");
     Ok(())
 }
 ```
@@ -64,7 +60,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | Test a whole string | `IRegex::matches(&str)`, and `IRegex::matches_bytes(&[u8])` |
 | Get the source back | `IRegex::pattern()` |
 | Where and why a pattern was refused | `SyntaxError::position()`, `description()`, `reason()`, `message()` |
-| The pattern refused, whole | `SyntaxError::pattern()`, `ConstraintError::pattern()` |
 | Why a pattern's length was refused | `ConstraintError::constraint()`, `limit()`, `description()`, `message()` |
 | Options that make no parser | `BuildError`, from `build()` |
 | What answers a category | a function `Fn(char) -> GeneralCategory + Send + Sync + 'static`, and the 29 `GeneralCategory` it answers with |
@@ -78,8 +73,7 @@ What Rust asks of a value besides:
   `SyntaxError` and `Constraint` a `ConstraintError`. They are two types, so that a caller tells a
   pattern the library declines from text that is no I-Regexp. Each, and `BuildError`, implements
   `std::error::Error`. `IRegexError` shows the inner error whole, so its `source()` is none. The
-  `message()` of an error is safe to log whatever the pattern; `pattern()` is the raw text, and is
-  not.
+  error holds nothing of the pattern, so it is safe to log whatever the pattern holds.
 - An `IRegex` is immutable, `Send`, `Sync`, `UnwindSafe` and `RefUnwindSafe`, and cheap to clone.
   `"a+".parse::<IRegex>()` is `IRegex::parse`. Two are equal when their texts are and they ask the
   same source of categories: the library's own table, or the source of one `IRegexParser`, which
@@ -172,7 +166,7 @@ assert_eq!(too_long.unwrap_err(), BuildError::MaxLengthAboveUpperBound);
 - **The grammar's limits are the project's**: groups nest at most 1,000 deep, a quantity is at most
   2,147,483,647, and a pattern expands to at most 200,000 instructions (below).
 
-The project's conformance suite, kept at the hub, holds 16,605 cases. This library runs 13,288 and
+The project's conformance suite, kept at the hub, holds 16,609 cases. This library runs 13,292 and
 passes them all. It skips the 3,317 whose pattern or input is an array of code points, which holds a
 lone surrogate: the suite lets a port whose strings cannot hold one skip those, and no other. The
 tests assert both counts.
@@ -285,22 +279,12 @@ assert!(b.parse(r"\p{Lu}+").unwrap().matches("ABC"));
   the `\` of an escape, the `[` of a class, the `(` of a group, the first character of a class
   range, the quantifier of a piece. A construct cut short by the end of the pattern is reported at
   its start.
-- **A refusal's message can be logged whatever the pattern.** It quotes the pattern as every ltr8
-  library quotes a text it refused, by ltr8-unicode-units, in double quotes. Of a pattern longer
-  than 40 code points it quotes the 40 around the position refused, from `max(0, min(position - 20,
-  length - 40))`, and writes `...` inside the quotes at each end that is cut. A refusal for the
-  length quotes the first 40. Every control character, `"`, U+2028, U+2029 and invisible character,
-  the bidirectional controls among them, is written `\uXXXX`, or `\u{XXXXX}` beyond the Basic
-  Multilingual Plane, in the pattern and in the description alike, so that a pattern cannot break,
-  forge or reorder a line of a log. One rule is this library's own: a backslash is written as
-  itself, and as `\u005C` only where a `u` follows, since an I-Regexp has no `\u` escape and every
-  `\u` in a message is the quotation's. `\d` is refused as `'\d' is not a valid I-Regexp escape (at
-  position 0 in "\d")`, and `\u` as `'\u005Cu' is not a valid I-Regexp escape (at position 0 in
-  "\u005Cu")`. `pattern()` is the pattern exactly as passed. Placing the window counts the pattern's
-  code points once, about 0.8 nanoseconds an octet: 17 microseconds for a fault in the middle of
-  8,192 code points of mixed width. A message is 141 to 145 octets for a window of ordinary text and
-  a short description, and 391 for a window of 40 code points of U+E0020, each written as
-  `\u{E0020}`, which is near the most a window makes.
+- **A refusal holds nothing of the pattern, so it can be logged whatever the pattern.** The message
+  is the description and the position, as in `invalid I-Regexp escape (at position 0)`, and a
+  refusal for the length is its description alone. No field of an error holds a character of the
+  pattern or a value made from it, and `Debug` shows only what the message does. The description is
+  from a fixed set, each naming the kind of fault. A caller that shows the pattern with the refusal
+  quotes it itself, with `ltr8_unicode_units::quote`.
 - **A pattern that expands too far is refused at parse.** A bounded quantifier is compiled by
   repeating its atom, and the automaton may hold at most 200,000 instructions, the final accepting
   one included; RFC 9485 allows an implementation to limit bounded quantifiers. A character, `.`, a

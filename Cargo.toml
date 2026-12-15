@@ -22,10 +22,9 @@ include = [
 ]
 
 [dependencies]
-# What a pattern's length counts and what a refusal quotes. The library carries no table of its own
-# for either. A git dependency is held to a commit; it moves to the released version before this
-# crate is released.
-ltr8-unicode-units = { git = "https://github.com/ltr8-io/ltr8-unicode-units-rust", rev = "a132912bf7c46d9ff61319ceff19b33a3cdaebc0" }
+# What a pattern's length counts, and the name of a code point in a message. The library carries no
+# table of its own for either.
+ltr8-unicode-units = "1.0"
 
 [dev-dependencies]
 # Reads the hub's conformance suite.
