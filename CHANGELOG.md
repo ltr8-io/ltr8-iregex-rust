@@ -5,6 +5,18 @@ port; its patch is this port's own.
 
 ## Unreleased
 
+Refs ltr8-io/ltr8-iregex#38. A limit is its own kind of refusal.
+
+- Changed: the enum of a refusal is `IRegexParserError`, the base of a parse's three kinds, and was
+  `IRegexError`. It gains `Limit(LimitError)`.
+- Changed: the expansion past 200,000 instructions, the nesting past 1,000 groups and a quantifier's
+  count past 2,147,483,647 are refused as a `LimitError`, of `Limit::Expansion`, `Nesting` and
+  `Quantity`, with `limit()`, `bound()`, `description()` and `position()`, the description and the
+  position as before. They were `Reason::TooManyStates`, `NestedTooDeeply` and `QuantityTooLarge`
+  of a `SyntaxError`, which are removed.
+- Changed: `ConstraintError::limit()` is `bound()`, an `Option<usize>`: the figure the length was
+  held to.
+
 - Added: I-Regexp, RFC 9485, in Rust. `IRegex::parse` reads a pattern against the RFC's grammar,
   refusing what is no I-Regexp at the position, with the description and the message that every
   port of the project gives, and `IRegex::matches` says whether a whole string is in its language,

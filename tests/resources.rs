@@ -4,7 +4,7 @@
 
 use std::thread;
 
-use ltr8_iregex::{IRegex, IRegexError, IRegexParser, Reason};
+use ltr8_iregex::{IRegex, IRegexParser, IRegexParserError, Limit};
 
 /// The stack of the thread each test runs on. The library holds a few frames, each a few hundred
 /// bytes; a recursion of the depth a pattern allows, 1,000 groups, needs more than a megabyte.
@@ -51,15 +51,12 @@ fn groups_nested_to_the_limit_are_read_matched_and_dropped() {
 fn groups_nested_past_the_limit_are_refused_where_the_limit_is_passed() {
     on_a_small_stack(|| {
         let opening = "(".repeat(8192);
-        let Err(IRegexError::Syntax(error)) = wide().parse(&opening) else {
+        let Err(IRegexParserError::Limit(error)) = wide().parse(&opening) else {
             panic!("not refused")
         };
-        assert_eq!(
-            (error.reason(), error.position()),
-            (Reason::NestedTooDeeply, 1000)
-        );
+        assert_eq!((error.limit(), error.position()), (Limit::Nesting, 1000));
         let closed = format!("{}a{}", "(".repeat(1001), ")".repeat(1001));
-        let Err(IRegexError::Syntax(error)) = wide().parse(&closed) else {
+        let Err(IRegexParserError::Limit(error)) = wide().parse(&closed) else {
             panic!("not refused")
         };
         assert_eq!(error.position(), 1000);
@@ -107,7 +104,7 @@ fn a_program_at_the_limit_is_built_matched_and_dropped_on_a_small_stack() {
         assert!(regex.matches(""));
         // A quantity that asks for as much as an `i32` holds, of what builds nothing.
         let empty = IRegex::parse("(()|){2147483647}").expect_err("far past the limit");
-        assert!(matches!(empty, IRegexError::Syntax(_)));
+        assert!(matches!(empty, IRegexParserError::Limit(_)));
         let nothing = IRegex::parse("((){2147483647}){2147483647}").expect("builds nothing");
         assert!(nothing.matches(""));
         assert!(!nothing.matches("a"));
@@ -139,10 +136,10 @@ fn quantities_at_the_ceiling_are_refused_where_they_pass_the_limit() {
         for outer in quantities {
             for inner in quantities {
                 let pattern = format!("{before}((a{inner}){inner}){outer}");
-                let Err(IRegexError::Syntax(error)) = IRegex::parse(&pattern) else {
+                let Err(IRegexParserError::Limit(error)) = IRegex::parse(&pattern) else {
                     panic!("{pattern} is read");
                 };
-                assert_eq!(error.reason(), Reason::TooManyStates, "{pattern}");
+                assert_eq!(error.limit(), Limit::Expansion, "{pattern}");
             }
         }
     }

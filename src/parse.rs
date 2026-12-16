@@ -53,7 +53,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::error::{Reason, SyntaxError};
+use crate::error::{Limit, LimitError, Reason, Refusal, SyntaxError};
 use crate::set::{CharSet, category_bits, complement};
 use crate::tree::{Kind, NONE, Tree};
 
@@ -99,7 +99,7 @@ struct Reader {
     sets: Vec<CharSet>,
 }
 
-pub(crate) fn parse(pattern: &str) -> Result<Parsed, SyntaxError> {
+pub(crate) fn parse(pattern: &str) -> Result<Parsed, Refusal> {
     let mut reader = Reader {
         chars: pattern.chars().collect(),
         at: 0,
@@ -114,7 +114,7 @@ pub(crate) fn parse(pattern: &str) -> Result<Parsed, SyntaxError> {
     })
 }
 
-type Fault<T> = Result<T, SyntaxError>;
+type Fault<T> = Result<T, Refusal>;
 
 impl Reader {
     fn peek(&self) -> Option<char> {
@@ -126,8 +126,12 @@ impl Reader {
     }
 
     /// A refusal: the kind of fault and where, and nothing of the pattern.
-    fn fail(&self, reason: Reason, description: &'static str, position: usize) -> SyntaxError {
-        SyntaxError::new(reason, description, position)
+    fn fail(&self, reason: Reason, description: &'static str, position: usize) -> Refusal {
+        Refusal::Syntax(SyntaxError::new(reason, description, position))
+    }
+
+    fn limit(&self, limit: Limit, description: &'static str, position: usize) -> Refusal {
+        Refusal::Limit(LimitError::new(limit, description, position))
     }
 
     fn read(&mut self) -> Fault<u32> {
@@ -155,11 +159,7 @@ impl Reader {
                 }
                 '(' => {
                     if frames.len() > MAX_DEPTH {
-                        return Err(self.fail(
-                            Reason::NestedTooDeeply,
-                            "groups are nested too deeply",
-                            at,
-                        ));
+                        return Err(self.limit(Limit::Nesting, "groups are nested too deeply", at));
                     }
                     self.at += 1;
                     frames.push(Frame::new(at));
@@ -280,7 +280,7 @@ impl Reader {
         Ok(self.tree.add(Kind::Repeat { min, max }, start, atom))
     }
 
-    fn expected_quantity(&self, start: usize) -> SyntaxError {
+    fn expected_quantity(&self, start: usize) -> Refusal {
         self.fail(
             Reason::QuantityExpected,
             "expected a decimal quantity",
@@ -302,7 +302,7 @@ impl Reader {
             return Ok(None);
         }
         if value > MAX_QUANTITY {
-            return Err(self.fail(Reason::QuantityTooLarge, "quantifier is too large", start));
+            return Err(self.limit(Limit::Quantity, "quantifier is too large", start));
         }
         Ok(Some(value as u32))
     }
@@ -357,7 +357,7 @@ impl Reader {
         }
     }
 
-    fn invalid_escape(&self, at: usize) -> SyntaxError {
+    fn invalid_escape(&self, at: usize) -> Refusal {
         self.fail(Reason::InvalidEscape, "invalid I-Regexp escape", at)
     }
 
@@ -476,7 +476,7 @@ impl Reader {
         Ok(self.add_set(CharSet::new(ranges, categories, negated), start))
     }
 
-    fn class_character(&self, at: usize) -> SyntaxError {
+    fn class_character(&self, at: usize) -> Refusal {
         self.fail(
             Reason::ClassCharacter,
             "invalid character inside a character class",

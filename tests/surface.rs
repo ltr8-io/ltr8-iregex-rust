@@ -8,13 +8,13 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::thread;
 
 use ltr8_iregex::{
-    BuildError, Constraint, GeneralCategory, IRegex, IRegexError, IRegexParser, Reason,
-    SyntaxError, UNICODE_VERSION,
+    BuildError, Constraint, GeneralCategory, IRegex, IRegexParser, IRegexParserError, Limit,
+    LimitError, Reason, SyntaxError, UNICODE_VERSION,
 };
 
 fn syntax(pattern: &str) -> SyntaxError {
     match IRegex::parse(pattern) {
-        Err(IRegexError::Syntax(error)) => error,
+        Err(IRegexParserError::Syntax(error)) => error,
         other => panic!("{pattern:?} should be refused as no I-Regexp: {other:?}"),
     }
 }
@@ -26,7 +26,7 @@ fn the_types_are_send_and_sync() {
     fn is_send_and_sync<T: Send + Sync + 'static>() {}
     is_send_and_sync::<IRegex>();
     is_send_and_sync::<IRegexParser>();
-    is_send_and_sync::<IRegexError>();
+    is_send_and_sync::<IRegexParserError>();
     is_send_and_sync::<SyntaxError>();
     is_send_and_sync::<GeneralCategory>();
     is_send_and_sync::<BuildError>();
@@ -112,7 +112,7 @@ fn a_syntax_error_says_what_and_where_and_holds_nothing_of_the_pattern() {
     assert_eq!(wrapped.to_string(), error.to_string());
     // `Display` shows the inner error whole, so a chain must not show it a second time.
     assert!(wrapped.source().is_none());
-    assert_eq!(IRegexError::from(error.clone()), wrapped);
+    assert_eq!(IRegexParserError::from(error.clone()), wrapped);
 }
 
 #[test]
@@ -133,10 +133,7 @@ fn each_reason_has_a_pattern() {
         ("[b-a]", Reason::RangeOutOfOrder),
         ("a{", Reason::QuantityExpected),
         ("a{2", Reason::QuantityCloseBraceExpected),
-        ("a{2147483648}", Reason::QuantityTooLarge),
         ("a{2,1}", Reason::QuantityOutOfOrder),
-        ("a{200000}", Reason::TooManyStates),
-        (&"(".repeat(1001), Reason::NestedTooDeeply),
     ];
     let mut seen = HashSet::new();
     for (pattern, reason) in cases {
@@ -146,6 +143,40 @@ fn each_reason_has_a_pattern() {
     assert_eq!(seen.len(), cases.len());
 }
 
+fn limit(pattern: &str) -> LimitError {
+    match IRegex::parse(pattern) {
+        Err(IRegexParserError::Limit(error)) => error,
+        other => panic!("{pattern:?} should be refused as past a limit: {other:?}"),
+    }
+}
+
+#[test]
+fn each_limit_has_a_pattern_a_figure_and_a_position() {
+    let nested = "(".repeat(1001);
+    let cases = [
+        ("a{2147483648}", Limit::Quantity, 2_147_483_647, 1),
+        ("a{200000}", Limit::Expansion, 200_000, 1),
+        (&nested, Limit::Nesting, 1_000, 1000),
+    ];
+    for (pattern, limit_passed, bound, position) in cases {
+        let error = limit(pattern);
+        assert_eq!(error.limit(), limit_passed, "{pattern:?}");
+        assert_eq!(error.bound(), bound, "{pattern:?}");
+        assert_eq!(error.position(), position, "{pattern:?}");
+        assert_eq!(error.to_string(), error.message());
+        assert_eq!(
+            error.to_string(),
+            format!("{} (at position {position})", error.description())
+        );
+        let wrapped = IRegexParserError::from(error.clone());
+        assert_eq!(wrapped.to_string(), error.to_string());
+        assert!(wrapped.source().is_none());
+        assert_eq!(wrapped, IRegexParserError::Limit(error));
+    }
+    // A quantifier of 2^31 - 1 is no limit, and a quantifier out of order is syntax.
+    assert_eq!(syntax("a{2,1}").reason(), Reason::QuantityOutOfOrder);
+}
+
 #[test]
 fn a_length_is_judged_first_and_is_no_syntax_error() {
     // A pattern of a refused length is refused for that whatever it holds.
@@ -153,11 +184,11 @@ fn a_length_is_judged_first_and_is_no_syntax_error() {
         .min_length(2)
         .build()
         .expect("a parser");
-    let Err(IRegexError::Constraint(short)) = parser.parse(")") else {
+    let Err(IRegexParserError::Constraint(short)) = parser.parse(")") else {
         panic!("not refused")
     };
     assert_eq!(short.constraint(), Constraint::MinLength);
-    assert_eq!(short.limit(), 2);
+    assert_eq!(short.bound(), Some(2));
     assert_eq!(
         short.description(),
         "pattern is shorter than the minimum length of 2 in code points"
@@ -167,12 +198,12 @@ fn a_length_is_judged_first_and_is_no_syntax_error() {
         "pattern is shorter than the minimum length of 2 in code points"
     );
     let long = ")".repeat(1025);
-    let Err(IRegexError::Constraint(long)) = IRegex::parse(&long) else {
+    let Err(IRegexParserError::Constraint(long)) = IRegex::parse(&long) else {
         panic!("not refused")
     };
     assert_eq!(
-        (long.constraint(), long.limit()),
-        (Constraint::MaxLength, 1024)
+        (long.constraint(), long.bound()),
+        (Constraint::MaxLength, Some(1024))
     );
     assert_eq!(
         long.to_string(),
@@ -382,7 +413,7 @@ fn a_panicking_source_leaves_the_next_match_right() {
     fn is_unwind_safe<T: UnwindSafe + RefUnwindSafe>() {}
     is_unwind_safe::<IRegex>();
     is_unwind_safe::<IRegexParser>();
-    is_unwind_safe::<IRegexError>();
+    is_unwind_safe::<IRegexParserError>();
     is_unwind_safe::<BuildError>();
 
     let calls = Arc::new(AtomicUsize::new(0));
@@ -421,7 +452,7 @@ fn a_parser_and_its_builder_have_debug_and_a_pattern_is_read_from_str() {
     let regex: IRegex = "a{2}".parse().expect("a pattern");
     assert!(regex.matches("aa"));
     assert_eq!(regex, IRegex::parse("a{2}").expect("a pattern"));
-    let Err(IRegexError::Syntax(error)) = "a{2".parse::<IRegex>() else {
+    let Err(IRegexParserError::Syntax(error)) = "a{2".parse::<IRegex>() else {
         panic!("read")
     };
     assert_eq!(error.position(), 1);
@@ -449,8 +480,8 @@ fn a_build_error_says_which_option_is_wrong() {
 #[test]
 fn the_expansion_is_refused_at_the_position_the_hub_states() {
     for (pattern, position) in [("(a{150000}){2}", 11), ("a{199999}b*", 10)] {
-        let error = syntax(pattern);
-        assert_eq!(error.reason(), Reason::TooManyStates, "{pattern}");
+        let error = limit(pattern);
+        assert_eq!(error.limit(), Limit::Expansion, "{pattern}");
         assert_eq!(error.position(), position, "{pattern}");
     }
 }

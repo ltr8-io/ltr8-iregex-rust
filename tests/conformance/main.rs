@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use ltr8_iregex::{
-    Constraint, GeneralCategory, IRegex, IRegexError, IRegexParser, IRegexParserBuilder,
+    Constraint, GeneralCategory, IRegex, IRegexParser, IRegexParserBuilder, IRegexParserError,
 };
 use suite::{Case, Refused, Suite, Text, Verdict};
 
@@ -71,7 +71,7 @@ fn make(case: &Case) -> Result<Result<Reading, ltr8_iregex::BuildError>, String>
     Ok(builder.build().map(Reading::Parser))
 }
 
-fn read(reading: &Reading, pattern: &str) -> Result<IRegex, IRegexError> {
+fn read(reading: &Reading, pattern: &str) -> Result<IRegex, IRegexParserError> {
     match reading {
         Reading::Plain => IRegex::parse(pattern),
         Reading::Shared => IRegex::parse_with(pattern, shared),
@@ -89,6 +89,27 @@ fn holds_array(case: &Case) -> bool {
             Verdict::Accepted { matches, rejects } => matches.iter().chain(rejects).any(is_array),
             Verdict::Refused(_) => false,
         }
+}
+
+/// The limits that the hub's README lists, which is read once.
+fn limits() -> &'static std::collections::BTreeSet<String> {
+    static LIMITS: std::sync::OnceLock<std::collections::BTreeSet<String>> =
+        std::sync::OnceLock::new();
+    LIMITS.get_or_init(|| {
+        let contract = std::fs::read_to_string(suite::directory().join("README.md"))
+            .expect("the suite's README");
+        suite::limits_of(&contract)
+    })
+}
+
+/// The figure of the limit a description names, as the README's table states it.
+fn limit_bound(description: &str) -> Result<i64, String> {
+    match description {
+        "pattern expands to too many states to compile" => Ok(200_000),
+        "groups are nested too deeply" => Ok(1_000),
+        "quantifier is too large" => Ok(2_147_483_647),
+        other => Err(format!("{other} is no limit this reader knows")),
+    }
 }
 
 fn constraint_name(constraint: Constraint) -> &'static str {
@@ -151,7 +172,7 @@ fn judge(case: &Case, pattern: &str) -> Result<Asked, String> {
             }),
             outcome,
         ) => {
-            let Err(IRegexError::Constraint(error)) = outcome else {
+            let Err(IRegexParserError::Constraint(error)) = outcome else {
                 return Err(format!("expected the constraint error, got {outcome:?}"));
             };
             differs(
@@ -172,7 +193,19 @@ fn judge(case: &Case, pattern: &str) -> Result<Asked, String> {
             }),
             outcome,
         ) => {
-            let Err(IRegexError::Syntax(error)) = outcome else {
+            // A case refused for a listed limit passes only if the refusal is of the limit kind.
+            if limits().contains(description.as_str()) {
+                let Err(IRegexParserError::Limit(error)) = outcome else {
+                    return Err(format!("expected the limit error, got {outcome:?}"));
+                };
+                differs("description", description, &error.description().to_owned())?;
+                differs("position", position, &(error.position() as u64))?;
+                differs("bound", &limit_bound(description)?, &error.bound())?;
+                differs("message", message, &error.to_string())?;
+                differs("message()", message, &error.message())?;
+                return Ok(Asked::Judged);
+            }
+            let Err(IRegexParserError::Syntax(error)) = outcome else {
                 return Err(format!("expected the syntax error, got {outcome:?}"));
             };
             differs("description", description, &error.description().to_owned())?;

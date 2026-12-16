@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use ltr8_iregex::{GeneralCategory, IRegex, IRegexError, IRegexParser};
+use ltr8_iregex::{GeneralCategory, IRegex, IRegexParser, IRegexParserError};
 
 /// A small generator, so that a failure is the same on every run.
 struct Random(u64);
@@ -353,14 +353,23 @@ fn no_text_panics() {
                     let _ = regex.matches(&input);
                 }
             }
-            Err(IRegexError::Syntax(error)) => {
+            Err(IRegexParserError::Syntax(error)) => {
                 refused += 1;
                 assert!(
                     error.position() <= text.chars().count(),
                     "{text:?}: {error}"
                 );
                 assert!(!error.message().contains(|c: char| c.is_control()));
-                assert_eq!(IRegex::parse(&text), Err(IRegexError::Syntax(error)));
+                assert_eq!(IRegex::parse(&text), Err(IRegexParserError::Syntax(error)));
+            }
+            Err(IRegexParserError::Limit(error)) => {
+                refused += 1;
+                assert!(
+                    error.position() <= text.chars().count(),
+                    "{text:?}: {error}"
+                );
+                assert!(!error.message().contains(|c: char| c.is_control()));
+                assert_eq!(IRegex::parse(&text), Err(IRegexParserError::Limit(error)));
             }
             Err(other) => panic!("{text:?}: {other}"),
         }

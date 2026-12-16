@@ -5,7 +5,7 @@
 //!   says whether a whole string is in its language.
 //! - [`IRegexParser`] reads patterns of a length the caller sets, and with a category source of
 //!   the caller's.
-//! - [`IRegexError`] says why a pattern is refused, and where.
+//! - [`IRegexParserError`] says why a pattern is refused, and where.
 //! - [`GeneralCategory`] is what a caller's function answers, to supply the Unicode general
 //!   categories that `\p{..}` asks for in place of the library's own table of [`UNICODE_VERSION`].
 //!
@@ -16,7 +16,7 @@
 //! assert!(sku.matches("ABC-1234"));
 //! assert!(!sku.matches("ABC-1234 ")); // the whole string must match
 //! assert!(!sku.matches("ref ABC-1234"));
-//! # Ok::<(), ltr8_iregex::IRegexError>(())
+//! # Ok::<(), ltr8_iregex::IRegexParserError>(())
 //! ```
 
 #![no_std]
@@ -36,7 +36,10 @@ mod table;
 mod tree;
 
 pub use category::GeneralCategory;
-pub use error::{BuildError, Constraint, ConstraintError, IRegexError, Reason, SyntaxError};
+pub use error::{
+    BuildError, Constraint, ConstraintError, IRegexParserError, Limit, LimitError, Reason,
+    SyntaxError,
+};
 pub use regex::{IRegex, IRegexParser, IRegexParserBuilder};
 
 /// The version of Unicode that the library's own table of general categories is made from, which
