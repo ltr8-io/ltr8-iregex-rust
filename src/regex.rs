@@ -35,10 +35,10 @@ impl IRegex {
     ///
     /// # Errors
     ///
-    /// [`IRegexParserError::Syntax`] where the pattern is no I-Regexp.
-    /// [`IRegexParserError::Limit`] where it expands to more than 200,000 instructions, nests groups
-    /// more than 1,000 deep, or holds a quantifier's count past 2,147,483,647.
-    /// [`IRegexParserError::Constraint`] where it is longer than 1,024 code points. Use an [`IRegexParser`] for a longer pattern, up to 8,192.
+    /// [`IRegexParserError::Syntax`] where the pattern is no I-Regexp. [`IRegexParserError::Limit`]
+    /// where it expands to more than 200,000 instructions, nests groups more than 1,000 deep, or
+    /// holds a quantifier's count past 2,147,483,647. [`IRegexParserError::Constraint`] where it is
+    /// longer than 1,024 code points. Use an [`IRegexParser`] for a longer pattern, up to 8,192.
     pub fn parse(pattern: &str) -> Result<Self, IRegexParserError> {
         IRegexParser::default().parse(pattern)
     }
@@ -216,10 +216,10 @@ impl IRegexParser {
     ///
     /// # Errors
     ///
-    /// [`IRegexParserError::Constraint`] where the pattern is shorter than the least length or longer
-    /// than the greatest. [`IRegexParserError::Syntax`] where it is no I-Regexp.
-    /// [`IRegexParserError::Limit`] where it expands to more than 200,000 instructions, nests groups
-    /// more than 1,000 deep, or holds a quantifier's count past 2,147,483,647.
+    /// [`IRegexParserError::Constraint`] where the pattern is shorter than the least length or
+    /// longer than the greatest. [`IRegexParserError::Syntax`] where it is no I-Regexp.
+    /// [`IRegexParserError::Limit`] where it expands to more than 200,000 instructions, nests
+    /// groups more than 1,000 deep, or holds a quantifier's count past 2,147,483,647.
     pub fn parse(&self, pattern: &str) -> Result<IRegex, IRegexParserError> {
         if is_shorter_than_code_points(pattern, self.min_length) {
             return Err(ConstraintError::new(Constraint::MinLength, self.min_length).into());

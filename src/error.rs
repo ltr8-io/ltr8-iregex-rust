@@ -47,7 +47,7 @@ pub enum Reason {
     QuantityOutOfOrder,
 }
 
-/// A pattern that is no I-Regexp, or is one that this library does not compile.
+/// A pattern that is no I-Regexp.
 ///
 /// It holds nothing of the pattern, in its message or in any field, so it is safe to log whatever
 /// the pattern holds. A caller that shows the pattern with the refusal quotes it itself, with
@@ -316,7 +316,8 @@ impl From<LimitError> for IRegexParserError {
     }
 }
 
-/// What the parser and the compiler refuse, before it is known which kind of the public error it is.
+/// What the parser and the compiler refuse, before it is known which kind of the public error it
+/// is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Refusal {
     Syntax(SyntaxError),

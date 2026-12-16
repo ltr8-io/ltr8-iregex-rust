@@ -77,9 +77,9 @@ What Rust asks of a value besides:
   that passes a bound no option moves: a `Limit` of `Expansion` (200,000 instructions), `Nesting`
   (1,000 groups) or `Quantity` (a count of 2,147,483,647), with its `bound()` and the description
   and position of the syntax error it replaces. A later version may add a kind, so a `match` keeps
-  an arm for the rest. Each, and `BuildError`, implements
-  `std::error::Error`. `IRegexParserError` shows the inner error whole, so its `source()` is none. The
-  error holds nothing of the pattern, so it is safe to log whatever the pattern holds.
+  an arm for the rest. Each, and `BuildError`, implements `std::error::Error`. `IRegexParserError`
+  shows the inner error whole, so its `source()` is none. The error holds nothing of the pattern, so
+  it is safe to log whatever the pattern holds.
 - An `IRegex` is immutable, `Send`, `Sync`, `UnwindSafe` and `RefUnwindSafe`, and cheap to clone.
   `"a+".parse::<IRegex>()` is `IRegex::parse`. Two are equal when their texts are and they ask the
   same source of categories: the library's own table, or the source of one `IRegexParser`, which
@@ -103,13 +103,15 @@ patterns: `a` is one, `é` is one, and so is U+1F600, whatever the octets of UTF
 caller who needs longer patterns says so where a parser is made:
 
 ```rust
-use ltr8_iregex::{BuildError, Constraint, IRegexParserError, IRegexParser};
+use ltr8_iregex::{BuildError, Constraint, IRegexParser, IRegexParserError};
 
 let skus = IRegexParser::builder().max_length(4_096).build().unwrap();
 assert!(skus.parse(&"a".repeat(4_096)).is_ok()); // up to 4,096 code points
 assert!(skus.parse(&"\u{1F600}".repeat(4_096)).is_ok()); // of any width
 
-let Err(IRegexParserError::Constraint(error)) = skus.parse(&"a".repeat(4_097)) else { panic!("read") };
+let Err(IRegexParserError::Constraint(error)) = skus.parse(&"a".repeat(4_097)) else {
+    panic!("read")
+};
 assert_eq!(error.constraint(), Constraint::MaxLength);
 assert_eq!(
     error.description(),

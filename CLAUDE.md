@@ -203,10 +203,10 @@ Each is easy to break silently; the test that holds it is named.
   nothing (`the_types_are_send_and_sync`, `one_pattern_is_shared_between_threads`). `IRegex` and
   `IRegexParser` are `UnwindSafe` and `RefUnwindSafe` on the word of `Source` in `src/category.rs`,
   which a source that panics does not break (`a_panicking_source_leaves_the_next_match_right`).
-- **`IRegexParserError` shows its inner error through `Display` and so has no `source()`**, or a chain
-  would print it twice (`a_syntax_error_says_what_where_and_of_which_pattern`).
+- **`IRegexParserError` shows its inner error through `Display` and so has no `source()`**, or a
+  chain would print it twice (`a_syntax_error_says_what_where_and_of_which_pattern`).
 - **The expansion limit is refused where the hub states**: `(a{150000}){2}` at 11, `a{199999}b*` at
   10 (`the_expansion_is_refused_at_the_position_the_hub_states`).
 - **The errors and the enums that may gain a member are `#[non_exhaustive]`**: `IRegexParserError`,
-  `Reason`, `Constraint`, `Limit` and `BuildError`. `GeneralCategory` is not: the 29 are the RFC's grammar
-  and Unicode's general category, and a `match` over them needs no arm for the rest.
+  `Reason`, `Constraint`, `Limit` and `BuildError`. `GeneralCategory` is not: the 29 are the RFC's
+  grammar and Unicode's general category, and a `match` over them needs no arm for the rest.
