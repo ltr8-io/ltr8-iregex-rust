@@ -10,7 +10,7 @@
 
 use alloc::vec::Vec;
 
-use crate::error::{Reason, SyntaxError};
+use crate::error::{Limit, LimitError, Refusal};
 use crate::parse::Parsed;
 use crate::set::CharSet;
 use crate::tree::{Kind, Tree};
@@ -91,17 +91,17 @@ fn repeat_size(body: u64, min: u64, max: Option<u64>) -> u64 {
 }
 
 /// Compiles a pattern that was read.
-pub(crate) fn compile(parsed: Parsed) -> Result<Program, SyntaxError> {
+pub(crate) fn compile(parsed: Parsed) -> Result<Program, Refusal> {
     let Parsed { tree, root, sets } = parsed;
     let sizes = sizes(&tree);
     let total = sizes[root as usize];
     if total > MAX_BODY {
         let position = crossing(&tree, &sizes, root);
-        return Err(SyntaxError::new(
-            Reason::TooManyStates,
+        return Err(Refusal::Limit(LimitError::new(
+            Limit::Expansion,
             "pattern expands to too many states to compile",
             position,
-        ));
+        )));
     }
     let insts = emit(&tree, &sizes, root, total);
     Ok(Program { insts, sets })

@@ -1,7 +1,7 @@
 //! A pattern's length counts code points, however many octets of UTF-8 each takes, and octets that
 //! are no UTF-8 count one for each maximal subpart (Unicode section 3.9).
 
-use ltr8_iregex::{Constraint, IRegex, IRegexError, IRegexParser};
+use ltr8_iregex::{Constraint, IRegex, IRegexParser, IRegexParserError};
 use ltr8_unicode_units::{
     code_point_length, is_longer_than_code_points_bytes, is_shorter_than_code_points_bytes,
 };
@@ -24,7 +24,7 @@ fn parser(min: usize, max: usize) -> IRegexParser {
 
 fn refused(parser: &IRegexParser, pattern: &str) -> Constraint {
     match parser.parse(pattern) {
-        Err(IRegexError::Constraint(error)) => error.constraint(),
+        Err(IRegexParserError::Constraint(error)) => error.constraint(),
         other => panic!("{} code points: {other:?}", pattern.chars().count()),
     }
 }

@@ -43,17 +43,11 @@ pub enum Reason {
     QuantityExpected,
     /// A quantity that no `}` closes.
     QuantityCloseBraceExpected,
-    /// A quantity above 2,147,483,647.
-    QuantityTooLarge,
     /// A quantity whose least is above its greatest: `{2,1}`.
     QuantityOutOfOrder,
-    /// A pattern that expands to more than 200,000 instructions.
-    TooManyStates,
-    /// More than 1,000 groups open at once.
-    NestedTooDeeply,
 }
 
-/// A pattern that is no I-Regexp, or is one that this library does not compile.
+/// A pattern that is no I-Regexp.
 ///
 /// It holds nothing of the pattern, in its message or in any field, so it is safe to log whatever
 /// the pattern holds. A caller that shows the pattern with the refusal quotes it itself, with
@@ -124,18 +118,105 @@ pub enum Constraint {
     MaxLength,
 }
 
+/// The limit that a pattern passes: a bound of the library that no option moves, so that its
+/// receiver must read the pattern another way.
+///
+/// A minor version may add a limit; a caller that matches every one keeps a default arm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Limit {
+    /// A pattern that expands to more than 200,000 instructions.
+    Expansion,
+    /// More than 1,000 groups open at once.
+    Nesting,
+    /// A quantifier's count above 2,147,483,647.
+    Quantity,
+}
+
+impl Limit {
+    /// The figure of the limit: 200,000, 1,000 or 2,147,483,647.
+    #[must_use]
+    pub const fn bound(self) -> i64 {
+        match self {
+            Self::Expansion => 200_000,
+            Self::Nesting => 1_000,
+            Self::Quantity => 2_147_483_647,
+        }
+    }
+}
+
+/// A pattern that passes a limit of the library, though it may be a fine I-Regexp.
+///
+/// It holds nothing of the pattern, in its message or in any field. It has the description and the
+/// position that the same refusal had as a [`SyntaxError`], with its [`Limit`] and the limit's
+/// figure.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LimitError {
+    limit: Limit,
+    description: &'static str,
+    position: usize,
+}
+
+impl LimitError {
+    pub(crate) const fn new(limit: Limit, description: &'static str, position: usize) -> Self {
+        Self {
+            limit,
+            description,
+            position,
+        }
+    }
+
+    /// The limit passed.
+    #[must_use]
+    pub const fn limit(&self) -> Limit {
+        self.limit
+    }
+
+    /// The figure of the limit: 200,000 instructions, 1,000 groups, or a count of 2,147,483,647.
+    #[must_use]
+    pub const fn bound(&self) -> i64 {
+        self.limit.bound()
+    }
+
+    /// What is wrong, in words: the reason alone, as every port of the project says it.
+    #[must_use]
+    pub const fn description(&self) -> &'static str {
+        self.description
+    }
+
+    /// Where, as an index in code points into the pattern, as a syntax error's is.
+    #[must_use]
+    pub const fn position(&self) -> usize {
+        self.position
+    }
+
+    /// The message: the description and the position. It is what `to_string` gives.
+    #[must_use]
+    pub fn message(&self) -> String {
+        alloc::string::ToString::to_string(self)
+    }
+}
+
+impl fmt::Display for LimitError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} (at position {})", self.description, self.position)
+    }
+}
+
+impl Error for LimitError {}
+
 /// A pattern whose length the parser declines: it may be a fine I-Regexp, and none of it was read.
 ///
 /// It has no position, since no character is at fault, and holds nothing of the pattern.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ConstraintError {
     constraint: Constraint,
-    limit: usize,
+    bound: usize,
 }
 
 impl ConstraintError {
-    pub(crate) const fn new(constraint: Constraint, limit: usize) -> Self {
-        Self { constraint, limit }
+    pub(crate) const fn new(constraint: Constraint, bound: usize) -> Self {
+        Self { constraint, bound }
     }
 
     /// The option that refused the pattern.
@@ -144,10 +225,11 @@ impl ConstraintError {
         self.constraint
     }
 
-    /// The limit of that option, in code points: what was set, or its default.
+    /// The figure the pattern was held to, in code points: what was set, or its default. It is
+    /// `Some` for each option of length, and was `limit()`.
     #[must_use]
-    pub const fn limit(&self) -> usize {
-        self.limit
+    pub const fn bound(&self) -> Option<usize> {
+        Some(self.bound)
     }
 
     /// What is wrong, in words: the reason alone, as every port of the project says it.
@@ -159,12 +241,12 @@ impl ConstraintError {
             Constraint::MinLength => write!(
                 text,
                 "pattern is shorter than the minimum length of {} in code points",
-                self.limit
+                self.bound
             ),
             Constraint::MaxLength => write!(
                 text,
                 "pattern is longer than the maximum length of {} in code points",
-                self.limit
+                self.bound
             ),
         };
         text
@@ -186,40 +268,74 @@ impl fmt::Display for ConstraintError {
 
 impl Error for ConstraintError {}
 
-/// Why a pattern is not read: it is no I-Regexp, or it is of a length that the parser declines.
+/// Every refusal of a parse: the pattern is no I-Regexp, or it is of a length that the parser
+/// declines, or it passes a limit of the library.
 ///
-/// The two are different things, so a caller tells them apart.
+/// The three are different things, so a caller tells them apart. A minor version may add a kind; a
+/// caller that matches every one keeps a default arm.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
-pub enum IRegexError {
-    /// The pattern is no I-Regexp, or expands or nests past the library's limits.
+pub enum IRegexParserError {
+    /// The pattern is no I-Regexp.
     Syntax(SyntaxError),
     /// The pattern is shorter than `min_length` or longer than `max_length`.
     Constraint(ConstraintError),
+    /// The pattern expands, nests or counts past a limit of the library.
+    Limit(LimitError),
 }
 
-impl fmt::Display for IRegexError {
+impl fmt::Display for IRegexParserError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Syntax(error) => error.fmt(f),
             Self::Constraint(error) => error.fmt(f),
+            Self::Limit(error) => error.fmt(f),
         }
     }
 }
 
 // `Display` shows the inner error whole, so `source` returns none: a chain that printed both would
 // print it twice.
-impl Error for IRegexError {}
+impl Error for IRegexParserError {}
 
-impl From<SyntaxError> for IRegexError {
+impl From<SyntaxError> for IRegexParserError {
     fn from(error: SyntaxError) -> Self {
         Self::Syntax(error)
     }
 }
 
-impl From<ConstraintError> for IRegexError {
+impl From<ConstraintError> for IRegexParserError {
     fn from(error: ConstraintError) -> Self {
         Self::Constraint(error)
+    }
+}
+
+impl From<LimitError> for IRegexParserError {
+    fn from(error: LimitError) -> Self {
+        Self::Limit(error)
+    }
+}
+
+/// What the parser and the compiler refuse, before it is known which kind of the public error it
+/// is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Refusal {
+    Syntax(SyntaxError),
+    Limit(LimitError),
+}
+
+impl From<SyntaxError> for Refusal {
+    fn from(error: SyntaxError) -> Self {
+        Self::Syntax(error)
+    }
+}
+
+impl From<Refusal> for IRegexParserError {
+    fn from(refusal: Refusal) -> Self {
+        match refusal {
+            Refusal::Syntax(error) => Self::Syntax(error),
+            Refusal::Limit(error) => Self::Limit(error),
+        }
     }
 }
 

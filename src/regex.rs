@@ -6,7 +6,7 @@ use core::str::FromStr;
 
 use crate::category::{GeneralCategory, Source};
 use crate::compile::{self, Program};
-use crate::error::{BuildError, Constraint, ConstraintError, IRegexError};
+use crate::error::{BuildError, Constraint, ConstraintError, IRegexParserError};
 use crate::matcher::{self, Cost};
 use crate::parse;
 use ltr8_unicode_units::{is_longer_than_code_points, is_shorter_than_code_points};
@@ -35,10 +35,11 @@ impl IRegex {
     ///
     /// # Errors
     ///
-    /// [`IRegexError::Syntax`] where the pattern is no I-Regexp, or expands to more than 200,000
-    /// instructions, or nests groups more than 1,000 deep. [`IRegexError::Constraint`] where it is
+    /// [`IRegexParserError::Syntax`] where the pattern is no I-Regexp. [`IRegexParserError::Limit`]
+    /// where it expands to more than 200,000 instructions, nests groups more than 1,000 deep, or
+    /// holds a quantifier's count past 2,147,483,647. [`IRegexParserError::Constraint`] where it is
     /// longer than 1,024 code points. Use an [`IRegexParser`] for a longer pattern, up to 8,192.
-    pub fn parse(pattern: &str) -> Result<Self, IRegexError> {
+    pub fn parse(pattern: &str) -> Result<Self, IRegexParserError> {
         IRegexParser::default().parse(pattern)
     }
 
@@ -63,7 +64,7 @@ impl IRegex {
     /// let upper = IRegex::parse_with(r"\p{Lu}+", for_a)?;
     /// let other = IRegex::parse_with(r"\P{Lu}", for_b)?;
     /// assert!(upper.matches("ABC") && !other.matches("A") && other.matches("\u{300}"));
-    /// # Ok::<(), ltr8_iregex::IRegexError>(())
+    /// # Ok::<(), ltr8_iregex::IRegexParserError>(())
     /// ```
     ///
     /// The source is asked only while matching, and about a [`char`], which is never a surrogate.
@@ -81,7 +82,7 @@ impl IRegex {
     pub fn parse_with(
         pattern: &str,
         source: impl Fn(char) -> GeneralCategory + Send + Sync + 'static,
-    ) -> Result<Self, IRegexError> {
+    ) -> Result<Self, IRegexParserError> {
         let parser = IRegexParser {
             source: Some(Source(Arc::new(source))),
             ..IRegexParser::default()
@@ -166,7 +167,7 @@ impl PartialEq for IRegex {
 impl Eq for IRegex {}
 
 impl FromStr for IRegex {
-    type Err = IRegexError;
+    type Err = IRegexParserError;
 
     /// As [`IRegex::parse`].
     fn from_str(pattern: &str) -> Result<Self, Self::Err> {
@@ -215,10 +216,11 @@ impl IRegexParser {
     ///
     /// # Errors
     ///
-    /// [`IRegexError::Constraint`] where the pattern is shorter than the least length or longer
-    /// than the greatest. [`IRegexError::Syntax`] where it is no I-Regexp, or expands to more than
-    /// 200,000 instructions, or nests groups more than 1,000 deep.
-    pub fn parse(&self, pattern: &str) -> Result<IRegex, IRegexError> {
+    /// [`IRegexParserError::Constraint`] where the pattern is shorter than the least length or
+    /// longer than the greatest. [`IRegexParserError::Syntax`] where it is no I-Regexp.
+    /// [`IRegexParserError::Limit`] where it expands to more than 200,000 instructions, nests
+    /// groups more than 1,000 deep, or holds a quantifier's count past 2,147,483,647.
+    pub fn parse(&self, pattern: &str) -> Result<IRegex, IRegexParserError> {
         if is_shorter_than_code_points(pattern, self.min_length) {
             return Err(ConstraintError::new(Constraint::MinLength, self.min_length).into());
         }
