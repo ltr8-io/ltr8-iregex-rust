@@ -34,9 +34,9 @@ Of the project's rules, four bear on every change here:
   the README, `CLAUDE.md` or a comment, needs no issue. Issues are off in this repository, and
   third parties cannot open pull requests here (`CONTRIBUTING.md`): a change is made in every port
   at once.
-- **The version is the project's.** The same number means the same behaviour in every port.
-  `Cargo.toml` holds `0.0.0` and `publish = false` until the owner agrees one, and nothing is
-  published, tagged or put in a changelog heading before then.
+- **The ports agree on `MAJOR.MINOR`, and the patch is this port's own.** `Cargo.toml` holds `0.0.0`
+  and `publish = false` until the owner agrees one, and nothing is published, tagged or put in a
+  changelog heading before then.
 - **The library's runtime dependencies are of the ltr8 family alone.** It has one,
   ltr8-unicode-units 1.0, from crates.io.
 
