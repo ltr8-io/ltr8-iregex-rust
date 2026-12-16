@@ -341,9 +341,10 @@ to run the tests on, as a change to the suite is tried before the pin moves.
 
 ## Issues and contributions
 
-Every port of the project answers the same questions, and the same version number means the same
-answers in each. Alike is defined by the project's conformance suite, kept at the hub: this library
-passes every case of it that it runs, at the hub commit its file `SUITE_PIN` names.
+Every port of the project answers the same questions. The ports agree on `MAJOR.MINOR`, and the
+patch is each port's own, so every port at `1.0.x` gives the answers of the suite at `1.0`. Alike is
+defined by the project's conformance suite, kept at the hub: this library passes every case of it
+that it runs, at the hub commit its file `SUITE_PIN` names.
 
 A problem with this library, or with the project, is reported at the hub's
 [issues](https://github.com/ltr8-io/ltr8-iregex/issues), whichever port it concerns. Pull requests
