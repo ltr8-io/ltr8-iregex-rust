@@ -23,8 +23,8 @@ The first release of this port.
 - `IRegex::matches_bytes`, which takes bytes and matches nothing where they are no UTF-8.
 - **A pattern's length counts code points**, however many octets of UTF-8 each takes. It is set by
   `IRegexParser`, and the figures are 1,024 by default, at most 8,192, and 0 at least. A pattern
-  of 1,024 times U+1F600 is within the default, as 1,024 times `a` is. A refusal for the length says "in code points"
-  ([#31](https://github.com/ltr8-io/ltr8-iregex/issues/31)).
+  of 1,024 times U+1F600 is within the default, as 1,024 times `a` is. A refusal for the length
+  says "in code points" ([#31](https://github.com/ltr8-io/ltr8-iregex/issues/31)).
 - **A refusal holds nothing of the pattern**, so that it is safe to log whatever the pattern
   holds. A syntax error's message is its description and its position, as in
   `invalid I-Regexp escape (at position 0)`, and a constraint error's is its description alone.
