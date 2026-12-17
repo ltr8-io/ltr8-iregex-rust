@@ -1,13 +1,12 @@
 [package]
 name = "ltr8-iregex"
-# No version is agreed, and nothing is published. The owner sets both.
-version = "0.0.0"
-publish = false
+version = "1.1.0"
 edition = "2024"
 rust-version = "1.85"
 description = "I-Regexp (RFC 9485) for Rust: parse a pattern and match whole strings in linear time"
 license = "Apache-2.0"
 authors = ["David Ryan <oobles@users.noreply.github.com>"]
+homepage = "https://ltr8.io/iregex/rust/"
 repository = "https://github.com/ltr8-io/ltr8-iregex-rust"
 readme = "README.md"
 keywords = ["regex", "i-regexp", "rfc9485", "parser"]

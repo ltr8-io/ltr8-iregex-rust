@@ -17,11 +17,23 @@ It is the Rust port of the ltr8-iregex project, whose hub is
 [ltr8-io/ltr8-iregex](https://github.com/ltr8-io/ltr8-iregex). Every port refuses and matches
 alike, by RFC 9485 and the project's conformance suite. The other ports are the Java library
 [ltr8-iregex](https://github.com/ltr8-io/ltr8-iregex-java), the TypeScript library
-[@ltr8/iregex](https://github.com/ltr8-io/ltr8-iregex-typescript) and the Python library
-[ltr8-iregex](https://github.com/ltr8-io/ltr8-iregex-python). The documentation of the ltr8
+[@ltr8/iregex](https://github.com/ltr8-io/ltr8-iregex-typescript), the Python library
+[ltr8-iregex](https://github.com/ltr8-io/ltr8-iregex-python) and the Go module
+[ltr8.io/iregex](https://github.com/ltr8-io/ltr8-iregex-go). The documentation of the ltr8
 libraries is published at https://ltr8.io.
 
-Nothing is released yet.
+## Install
+
+```sh
+cargo add ltr8-iregex
+```
+
+Or in `Cargo.toml`:
+
+```toml
+[dependencies]
+ltr8-iregex = "1.1"
+```
 
 ## Requirements
 
@@ -370,11 +382,11 @@ is useful without it.
 
 Copyright (c) 2026, [Litterat Pty Ltd](https://litterat.io).
 
-Apache License 2.0; see [LICENSE](LICENSE).
+Apache License 2.0; see [LICENSE](https://github.com/ltr8-io/ltr8-iregex-rust/blob/main/LICENSE).
 
 The grammar is [RFC 9485](https://www.rfc-editor.org/rfc/rfc9485)'s, and the documentation of
 `src/parse.rs` quotes ABNF productions from its section 3. Those productions carry the RFC's own
-terms, which [NOTICE](NOTICE) holds:
+terms, which [NOTICE](https://github.com/ltr8-io/ltr8-iregex-rust/blob/main/NOTICE) holds:
 
 > Copyright (c) 2023 IETF Trust and the persons identified as authors of the code. All rights
 > reserved.
@@ -385,4 +397,4 @@ terms, which [NOTICE](NOTICE) holds:
 > (https://trustee.ietf.org/license-info).
 
 The table of general categories is derived from the Unicode Character Database, under the
-[Unicode License V3](LICENSE-unicode.txt).
+[Unicode License V3](https://github.com/ltr8-io/ltr8-iregex-rust/blob/main/LICENSE-unicode.txt).

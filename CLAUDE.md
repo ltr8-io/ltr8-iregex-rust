@@ -34,9 +34,9 @@ Of the project's rules, four bear on every change here:
   the README, `CLAUDE.md` or a comment, needs no issue. Issues are off in this repository, and
   third parties cannot open pull requests here (`CONTRIBUTING.md`): a change is made in every port
   at once.
-- **The ports agree on `MAJOR.MINOR`, and the patch is this port's own.** `Cargo.toml` holds `0.0.0`
-  and `publish = false` until the owner agrees one, and nothing is published, tagged or put in a
-  changelog heading before then.
+- **The ports agree on `MAJOR.MINOR`, and the patch is this port's own.** `Cargo.toml` holds the
+  version last agreed for release; publishing is the owner's act (Releasing), and no version is set,
+  tagged or put in a changelog heading before the owner agrees it.
 - **The library's runtime dependencies are of the ltr8 family alone.** It has one,
   ltr8-unicode-units 1.0, from crates.io.
 
@@ -107,8 +107,24 @@ line. CI is matched to the head commit: `gh run list --commit "$(git rev-parse H
 ## Releasing
 
 A release waits for the owner's word, and publishing is the owner's own act. A published version is
-permanent. The steps are not written yet, and `docs/port-setup.md` of the standards repository holds
-what a release of a Rust port needs.
+permanent: crates.io makes a version public at once and holds nothing for a review, and a yank
+stops new dependents and deletes nothing. So the owner approves before it is published. A minor or
+major version is the project's, released in every port together under the hub's
+`docs/releasing.md`; a patch is this port's alone.
+
+1. A pull request sets `version` in `Cargo.toml` and `Cargo.lock` to the release, removes
+   `publish = false`, gives `CHANGELOG.md`'s section its version and day, and takes from the README
+   that nothing is released, with the `cargo add ltr8-iregex` line in its place. `homepage` is the
+   port's page on the website, `https://ltr8.io/iregex/rust/`, and is already set. Once CI is green
+   for its merge commit on `main`, matched by SHA, that commit is tagged `v<version>`, on the
+   owner's word.
+2. The owner reviews `cargo package --list`, which names the files of the archive, and the archive
+   itself in `target/package/`, which `cargo package --locked` writes.
+3. From the tagged commit, the owner runs `cargo publish --locked` by hand, with a token of their
+   own. crates.io has no pending publisher, so the first version cannot be published by a workflow,
+   and nothing but publishing takes the name.
+4. Trusted publishing and a `release.yml` on a pushed tag `v*` follow for the second version, as
+   the standards' `docs/port-setup.md` lists under Rust, Release.
 
 ## Conventions
 
