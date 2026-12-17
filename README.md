@@ -17,8 +17,9 @@ It is the Rust port of the ltr8-iregex project, whose hub is
 [ltr8-io/ltr8-iregex](https://github.com/ltr8-io/ltr8-iregex). Every port refuses and matches
 alike, by RFC 9485 and the project's conformance suite. The other ports are the Java library
 [ltr8-iregex](https://github.com/ltr8-io/ltr8-iregex-java), the TypeScript library
-[@ltr8/iregex](https://github.com/ltr8-io/ltr8-iregex-typescript) and the Python library
-[ltr8-iregex](https://github.com/ltr8-io/ltr8-iregex-python). The documentation of the ltr8
+[@ltr8/iregex](https://github.com/ltr8-io/ltr8-iregex-typescript), the Python library
+[ltr8-iregex](https://github.com/ltr8-io/ltr8-iregex-python) and the Go module
+[ltr8.io/iregex](https://github.com/ltr8-io/ltr8-iregex-go). The documentation of the ltr8
 libraries is published at https://ltr8.io.
 
 ## Install
