@@ -609,7 +609,7 @@ fn the_library_depends_on_ltr8_unicode_units_alone() {
     };
     assert_eq!(
         block("ltr8-iregex"),
-        "name = \"ltr8-iregex\"\nversion = \"0.0.0\"\ndependencies = [\n \"ltr8-unicode-units\",\n \"serde_json\",\n]"
+        "name = \"ltr8-iregex\"\nversion = \"1.1.0\"\ndependencies = [\n \"ltr8-unicode-units\",\n \"serde_json\",\n]"
     );
     let units = block("ltr8-unicode-units");
     assert!(units.contains("\nversion = \"1.0."), "{units}");
